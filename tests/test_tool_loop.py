@@ -349,13 +349,29 @@ async def test_a_tool_loop_over_a_brokers_async_direct_client_writes_no_journal_
 
 # ── A catalog alias takes tools with no host parameters ──────────────────────
 
+_TOOL_PARAMS_CATALOG = """
+[[provider]]
+id          = "acme"
+base_url    = "https://acme/v1"
+api_key_ref = "ACME_API_KEY"
 
-def test_run_tool_loop_over_a_catalog_alias_sends_its_tool_params_every_round(
-    tmp_path,
-    bundled_presets,
-):
-    """The shipped `gpt-fast` line refuses function tools unless reasoning is off; the
-    catalog says so, so the host passes nothing and every round is accepted."""
+  [[provider.models]]
+  alias       = "acme-fast"
+  model       = "acme-1-fast"
+  tool_params = { reasoning_effort = "none" }
+"""
+
+
+def _home_with_tool_params_line(tmp_path):
+    home = tmp_path / "home"
+    (home / "presets").mkdir(parents=True)
+    (home / "presets" / "paid-catalog.gen2.toml").write_text(_TOOL_PARAMS_CATALOG, encoding="utf-8")
+    return home
+
+
+def test_run_tool_loop_over_a_catalog_alias_sends_its_tool_params_every_round(tmp_path):
+    """A line that refuses function tools unless reasoning is off says so in the catalog,
+    so the host passes nothing and every round is accepted."""
     provider = _Provider()
     with (
         patch(
@@ -363,20 +379,20 @@ def test_run_tool_loop_over_a_catalog_alias_sends_its_tool_params_every_round(
             return_value=httpx.Client(transport=httpx.MockTransport(provider)),
         ),
         Broker(
-            secrets=DictSecrets({"OPENAI_API_KEY": "k"}),
+            secrets=DictSecrets({"ACME_API_KEY": "k"}),
             store=InMemoryStore(),
-            home=tmp_path / "home",
+            home=_home_with_tool_params_line(tmp_path),
             sync=None,
-            direct=["gpt-fast"],
+            direct=["acme-fast"],
         ) as broker,
     ):
         reply = run_tool_loop(
-            broker.direct("gpt-fast"),
+            broker.direct("acme-fast"),
             [{"role": "user", "content": "1 + 2?"}],
             tools=_ADD_TOOL,
             dispatch={"add": lambda a, b: a + b},
         )
-        answered = broker.direct("gpt-fast").ask("no tools, the model's own defaults")
+        answered = broker.direct("acme-fast").ask("no tools, the model's own defaults")
 
     assert answered.text == "3"
     assert len(provider.bodies) == 3
@@ -386,26 +402,25 @@ def test_run_tool_loop_over_a_catalog_alias_sends_its_tool_params_every_round(
 
 async def test_arun_tool_loop_over_a_catalog_alias_lets_the_host_override_its_tool_params(
     tmp_path,
-    bundled_presets,
 ):
     provider = _Provider()
     mock = httpx.AsyncClient(transport=httpx.MockTransport(provider))
     with patch("llmbroker.chat.make_client", return_value=mock):
         async with AsyncBroker(
-            secrets=DictSecrets({"OPENAI_API_KEY": "k"}),
+            secrets=DictSecrets({"ACME_API_KEY": "k"}),
             store=InMemoryStore(),
-            home=tmp_path / "home",
+            home=_home_with_tool_params_line(tmp_path),
             sync=None,
-            direct=["gpt-fast"],
+            direct=["acme-fast"],
         ) as broker:
             await arun_tool_loop(
-                await broker.direct("gpt-fast"),
+                await broker.direct("acme-fast"),
                 [{"role": "user", "content": "1 + 2?"}],
                 tools=_ADD_TOOL,
                 dispatch={"add": lambda a, b: a + b},
             )
             await arun_tool_loop(
-                await broker.direct("gpt-fast"),
+                await broker.direct("acme-fast"),
                 [{"role": "user", "content": "1 + 2?"}],
                 tools=_ADD_TOOL,
                 dispatch={"add": lambda a, b: a + b},

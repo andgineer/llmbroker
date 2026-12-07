@@ -168,6 +168,22 @@ async def test_a_curated_weight_survives_the_rewrite(tmp_path):
     assert {e["name"]: e.get("weight") for e in data["llms"]} == {"gemini": 0.55}
 
 
+async def test_a_curated_api_survives_the_rewrite_and_chat_is_not_written(tmp_path):
+    target = _write_current(tmp_path, "")
+    _sync(
+        target,
+        '[[llms]]\nname="openai"\nbase_url="https://o/v1"\nmodel="m"'
+        '\napi_key_ref="OPENAI_API_KEY"\napi="responses"\n'
+        '[[llms]]\nname="gemini"\nbase_url="https://g/v1"\nmodel="m"'
+        '\napi_key_ref="GEMINI_API_KEY"\n',
+    )
+    data = tomllib.loads(target.read_text())
+    assert {e["name"]: e.get("api") for e in data["llms"]} == {
+        "openai": "responses",
+        "gemini": None,
+    }
+
+
 async def test_a_refusal_leaves_the_file_untouched(tmp_path):
     target = _write_current(
         tmp_path,

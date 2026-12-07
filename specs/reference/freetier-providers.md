@@ -123,13 +123,13 @@ routed pool, so nothing would read one.
 
 ## Curated providers
 
-Last refreshed 2026-08-16; the OpenRouter entries re-checked 2026-11-03.
+Last refreshed 2026-12-07.
 
 | Key (`api_key_ref`) | Best free model | Effort | Value | RPM | RPD | Get a key |
 |---|---|---|---|---|---|---|
 | `GEMINI_API_KEY` | Gemini 3.5 Flash-Lite | `oauth` | `high` | 30 | 1,500 | <https://aistudio.google.com/apikey> |
 | `GROQ_API_KEY` | openai/gpt-oss-120b | `signup` | `good` | 30 | 1,000 | <https://console.groq.com/keys> |
-| `OPENROUTER_API_KEY` | Nemotron 3 Ultra + Dots3-Note Preview `:free` | `signup` | `high` | 20 | 50 / 1,000 | <https://openrouter.ai/keys> |
+| `OPENROUTER_API_KEY` | Nemotron 3 Ultra + Particle-1 `:free` | `signup` | `high` | 20 | 50 / 1,000 | <https://openrouter.ai/keys> |
 | `ZAI_API_KEY` | GLM-4.7-Flash | `signup` | `good` | not published | not published | <https://z.ai/manage-apikey/apikey-list> |
 
 Per-provider notes:
@@ -144,8 +144,8 @@ Per-provider notes:
   more capable model. Moving the entry to a Flash needs a first-party number: the
   daily cap is the outage that matters, and no first-party source confirms one.
 - **Groq** — only Groq's *production* models belong in the pool; preview models
-  are documented as evaluation-only. `openai/gpt-oss-120b` is the strongest of
-  those, and carries double the daily token cap of llama-3.3-70b-versatile
+  are documented as evaluation-only, which is why `qwen/qwen3.8-27b` stays out.
+  `openai/gpt-oss-120b` is the strongest production model, and carries double the daily token cap of llama-3.3-70b-versatile
   (200K vs 100K TPD) at the same 1,000 RPD. Groq's standout is extreme inference
   speed. Limits apply at the organization level; cached tokens do not count
   toward them.
@@ -153,8 +153,10 @@ Per-provider notes:
   trial credits, and the key is an email signup with no card. No request-rate
   table is published for them; the trackers report a one-concurrent-request cap,
   which a pool absorbs — a busy moment fails over instead of queueing. The pooled
-  entry is the newest free text model; the full GLM flagship line is paid, so
-  this key unlocks one genuinely useful model rather than a family.
+  entry is the newest free text model; the GLM-5 line, its Flash tier included,
+  is paid, so this key unlocks one genuinely useful model rather than a family.
+  Re-measured 2026-12-07: one answer in three, after 105 s, ignoring the schema —
+  the floor weight still describes it.
 - **OpenRouter** — aggregator access to many free models under one key, but the
   free roster churns hard: endpoints are delisted with no notice (`openai/gpt-oss-120b:free`
   disappeared entirely, leaving only the paid variant), so this entry needs
@@ -162,22 +164,21 @@ Per-provider notes:
   is the strongest survivor — 550B/55B-active hybrid Mamba-Transformer MoE, 1M
   context, Artificial Analysis intelligence index 47.7, the highest of any US
   open-weight model and far above gpt-oss-120b (33.3). The free endpoint requires
-  consenting to NVIDIA's data collection. `dots-studio/dots-3-note-preview:free`
-  is the second entry, there for its upstream rather than its strength: AtlasCloud
-  serves it, so its failures are uncorrelated with Nvidia's. It is a
-  280B/16B-active MoE with 512K context, the lightest of the Dots 3 family, and no
-  benchmark for it is published, so its weight rests on calls made while curating
-  it (2026-11-03): idiom explanations for a Russian-speaking learner, answered in
-  6–15 s, three of them under a strict `json_schema` and all three conforming. The
-  English one was right; the German one half right twice ("im Angebot sein" read
-  as "in the range", missing "on sale"); the Serbian one wrong ("nema na čemu"
-  read as "nowhere to", not "you're welcome"). Nemotron 3 Ultra got the German
-  right on the same prompt. Hence 0.4, at the bottom of "usable". Two stronger models on other
-  upstreams were tried and refused: `google/gemma-4-31b-it:free` (Google's model
-  card: MMLU Pro 85.2%, MMMLU 88.4%) answered five calls over twelve minutes with
-  "rate-limited upstream" from Google AI Studio's pool shared by every OpenRouter
-  user, so it would sit at the floor; `thinkingmachines/inkling:free` and
-  `inkling-small:free` answer 403, served only to the agent apps OpenRouter lists.
+  consenting to NVIDIA's data collection. `particle-ai/particle-1:free` is the
+  second entry, there for its upstream: Particle AI serves it, so its failures are
+  uncorrelated with Nvidia's. It is an agentic-coding model post-trained on DeepSeek
+  V4.1 Flash, and no benchmark for it is published, so its weight rests on calls
+  made while curating it (2026-12-07): idiom explanations (German, Serbian,
+  English) for a Russian-speaking learner under a strict `json_schema`, nine calls.
+  Seven answered, in 7–14 s, every one correct and conforming to the schema; two got
+  "rate-limited upstream". Nemotron 3 Ultra answered the same three correctly in
+  5–6 s. Hence 0.6: right answers, but behind the leaders on availability. The
+  other non-Nvidia free models were tried on the same prompt and refused:
+  `google/gemma-4-31b-it:free` answered every call with "rate-limited upstream"
+  from Google AI Studio's pool shared by every OpenRouter user, so it would sit at
+  the floor; `recursive/flint-v1.1:free` (a 2.5B-active coding model) got the
+  Serbian wrong and took 119 s for it; `liquid/lfm-3-1.7b:free` is a 1.7B model.
+  `scaledown/toolcall:free` only emits tool calls, never text.
   The daily cap is 50 RPD with under $10 lifetime credit purchased, rising to
   1,000 RPD once $10+ has been purchased (a one-time, never-expiring top-up).
 - **OpenRouter hosts nothing itself** — every model is routed to an upstream, and
@@ -316,10 +317,10 @@ Z.AI entry answer with field names of their own invention, usually wrapped in a
 markdown code fence, whether the strict shape was asked for or the weaker one. The
 fence is the tell that no server-side constraint was applied at all.
 
-The Poolside entry has since been withdrawn by OpenRouter. Its replacement,
-Dots3-Note Preview, returned the strict schema's own fields on all three calls made
-while curating it (2026-11-03), so the one curated entry left that ignores the
-schema is Z.AI's.
+The Poolside entry is no longer in the list. The second OpenRouter entry,
+Particle-1, returned the strict schema's own fields on every call made while
+curating it (2026-12-07), so the one curated entry that ignores the schema is
+Z.AI's.
 
 **The weaker shape constrains nothing worth having.** Every model that answered
 under `json_object` produced JSON, and every one of them chose its own field

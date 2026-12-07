@@ -74,6 +74,31 @@ def test_malformed_stored_tool_params_are_dropped_not_raised(stored, expected, c
     assert any("tool_params" in r.message for r in caplog.records)
 
 
+# --- LLMConfig.api -----------------------------------------------------------
+
+
+def test_an_api_survives_the_metadata_round_trip_and_the_default_is_not_stored():
+    cfg = LLMConfig(**_core(api="responses"))
+    assert cfg.to_metadata() == {"api": "responses"}
+    assert _restored(cfg, cfg.to_metadata()) == cfg
+    assert LLMConfig(**_core()).api == "chat"
+    assert LLMConfig(**_core(api="chat")).to_metadata() == {}
+
+
+def test_an_unknown_api_is_refused_at_construction():
+    with pytest.raises(ValueError, match="unknown provider api 'soap'"):
+        LLMConfig(**_core(api="soap"))
+
+
+@pytest.mark.parametrize("stored", ["soap", 3, ["responses"]])
+def test_a_malformed_stored_api_falls_back_to_chat_not_raised(stored, caplog):
+    """A malformed row in a shared database must not stop a broker building its pool."""
+    with caplog.at_level(logging.WARNING, logger="llmbroker.registry"):
+        cfg = LLMConfig.from_metadata(**_core(), metadata={"api": stored})
+    assert cfg.api == "chat"
+    assert any("api" in r.message for r in caplog.records)
+
+
 def test_key_info_full():
     info = KeyInfo(
         api_key_ref="GROQ_API_KEY",

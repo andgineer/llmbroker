@@ -13,6 +13,17 @@ What differs per caller is which models it can pay for — a model whose key tha
 caller does not hold is not a candidate for it, and the exhaustion reason a caller
 sees is computed against its own keys.
 
+## Each provider API is a wire
+
+Every config names the provider API it is called through, and that API's wire
+is the only code that knows its format: it builds the request from the one
+chat-completions-shaped request a caller writes, and reads the answer, the
+stream and the stop reason back into that shape. A new provider API is one
+module under `wire/` implementing those four pieces, and nothing above them
+changes. Every rule of this file — failure classification, the empty answer,
+the abnormal stop, the budgets — applies to an answer whichever wire carried it
+([`decisions.md`](../decisions.md#a-provider-speaks-its-own-api)).
+
 ## The error contract
 
 When no model can answer, the broker raises `NoLLMAvailableError` carrying a
@@ -34,8 +45,8 @@ handle is reached by a submodule path.
 **Below the status line, everything is the provider's fault.** A transport
 failure of any kind — connect, read, write, protocol, proxy, timeout, or a plain
 OS socket error — cools the model down, is journaled, and fails over to the
-next. So does an HTTP 200 whose body is not an OpenAI-compatible chat
-completion: undecodable JSON, or a shape with no assistant message, surfacing as
+next. So does an HTTP 200 whose body is not a completion its wire can
+parse: undecodable JSON, or a shape with no assistant message, surfacing as
 `InvalidProviderResponseError` carrying the model name and a truncated body
 snippet. An endpoint answering 200 with garbage misbehaves no less than one
 answering 503, so a caller never receives a raw transport or parsing error from

@@ -19,7 +19,6 @@ from llmbroker.broker.verdict import FAILOVER_ERRORS, BudgetExpired, Failed, Ver
 from llmbroker.chat import (
     NO_DELTA,
     aiter_chat_chunks,
-    build_chat_request,
     empty_answer_error,
     parse_stream_chunk,
     unfinished_answer_error,
@@ -28,6 +27,7 @@ from llmbroker.exceptions import LLMTimeoutError, StreamInterruptedError
 from llmbroker.http_status import ERROR_FLOOR
 from llmbroker.models import CallStatus, LLMConfig, Usage
 from llmbroker.protocols.store import StoreProtocol
+from llmbroker.wire.protocol import Wire, wire_for
 
 Produced = TypeVar("Produced")
 
@@ -227,6 +227,7 @@ async def stream_deltas(  # noqa: PLR0913
     client: httpx.AsyncClient,
     request: tuple[str, dict[str, str], dict],
     *,
+    wire: Wire,
     model: str,
     timeout: float,
     progress: StreamProgress,
@@ -246,14 +247,16 @@ async def stream_deltas(  # noqa: PLR0913
             if resp.status_code >= ERROR_FLOOR:
                 await resp.aread()
                 resp.raise_for_status()
-            chunks = await opened.enter_async_context(aclosing(aiter_chat_chunks(resp, model)))
+            chunks = await opened.enter_async_context(
+                aclosing(aiter_chat_chunks(resp, model, wire)),
+            )
             finish: str | None = None
             while True:
                 try:
                     chunk = await budgeted_await(anext(chunks), provider_deadline, budget)
                 except StopAsyncIteration:
                     break
-                delta, usage, reason = parse_stream_chunk(chunk, model)
+                delta, usage, reason = parse_stream_chunk(chunk, model, wire)
                 progress.usage = usage or progress.usage
                 finish = reason or finish
                 if not delta:
@@ -338,7 +341,8 @@ async def stream_attempt(  # noqa: PLR0913
         await backend.spent_budget(attempt, outcome)
         return
 
-    request = build_chat_request(
+    wire = wire_for(config.api)
+    request = wire.build_request(
         config.base_url,
         config.model,
         attempt.resolved_key,
@@ -352,6 +356,7 @@ async def stream_attempt(  # noqa: PLR0913
             stream_deltas(
                 backend.http(),
                 request,
+                wire=wire,
                 model=config.name,
                 timeout=chat.HTTP_TIMEOUT if budget is not None else timeout,
                 progress=progress,

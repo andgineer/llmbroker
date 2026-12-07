@@ -66,10 +66,11 @@ mission rather than extending it.
   to give several processes one exact view of the moment. What they share is the
   installation's configuration and its journal, and correctness never depends on
   how fresh one process's picture of another is.
-- **Only OpenAI-compatible endpoints are pooled.** Breadth of provider adapters
-  is the neighbouring product's offer, not ours; ours is that the endpoints in
-  one pool are interchangeable enough to fail over between mid-request, which a
-  translation layer per provider would not make more true.
+- **One request shape, any provider API.** A caller writes one
+  chat-completions-shaped request; llmbroker speaks each provider's own API to
+  serve it, so a model's features do not depend on which wire its provider
+  prefers. Breadth of provider catalogs is the neighbouring product's offer, not
+  ours.
 - **Cost is not an axis.** Nothing is routed by price, and no tokens or spend
   are counted. The free pool has no prices to compare, and a host reaching its
   own paid model by name already chose what it is paying for.

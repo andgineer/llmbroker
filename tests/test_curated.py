@@ -142,13 +142,39 @@ def test_a_malformed_tool_params_table_invalidates_the_catalog(tool_params, mess
         models_from(_with_line(tool_params=tool_params))
 
 
-def test_the_shipped_openai_lines_take_tools_on_chat_completions(llmbroker_home, bundled_presets):
-    needs = {row.alias: row.tool_params for row in curated_paid() if row.provider.id == "openai"}
-    assert needs == {
-        "gpt": {"reasoning_effort": "none"},
-        "gpt-mini": {"reasoning_effort": "none"},
-        "gpt-fast": {"reasoning_effort": "none"},
+def test_the_shipped_openai_lines_take_tools_on_responses_with_no_tool_params(
+    llmbroker_home, bundled_presets
+):
+    rows = [row for row in curated_paid() if row.provider.id == "openai"]
+    assert {row.alias: (row.declare().api, row.tool_params) for row in rows} == {
+        "gpt": ("responses", {}),
+        "gpt-mini": ("responses", {}),
+        "gpt-fast": ("responses", {}),
     }
+
+
+def test_a_providers_api_reaches_every_declaration_it_makes():
+    catalog = _with_line()
+    catalog["provider"][0]["api"] = "responses"
+    (row,) = models_from(catalog)
+    assert row.provider.api == "responses"
+    assert row.declare().api == "responses"
+    assert providers_from(catalog)[0].declare("gpt-unlisted").api == "responses"
+
+
+def test_a_provider_without_an_api_is_called_on_chat_completions():
+    (row,) = models_from(_with_line())
+    assert row.declare().api == "chat"
+
+
+@pytest.mark.parametrize("api", ["soap", 3, {"name": "responses"}])
+def test_an_unknown_api_invalidates_the_catalog(api):
+    catalog = _with_line()
+    catalog["provider"][0]["api"] = api
+    with pytest.raises(ValueError, match="paid catalog is invalid .*openai.*unknown provider api"):
+        models_from(catalog)
+    with pytest.raises(ValueError, match="unknown provider api"):
+        providers_from(catalog)
 
 
 def test_the_readers_fall_to_the_wheels_copy_when_nothing_is_cached(
@@ -165,14 +191,14 @@ def test_the_readers_fall_to_the_wheels_copy_when_nothing_is_cached(
 def test_a_cached_copy_wins_over_the_wheels(llmbroker_home, bundled_presets):
     cache = llmbroker_home / "presets"
     cache.mkdir(parents=True, exist_ok=True)
-    (cache / "paid-catalog.toml").write_text(_CACHED_CATALOG, encoding="utf-8")
+    (cache / "paid-catalog.gen2.toml").write_text(_CACHED_CATALOG, encoding="utf-8")
     assert [(row.provider.id, row.model) for row in curated_paid()] == [("cached", "cached-1")]
 
 
 def test_home_points_the_read_at_another_machine_copy(tmp_path, bundled_presets):
     cache = tmp_path / "presets"
     cache.mkdir(parents=True)
-    (cache / "paid-catalog.toml").write_text(_CACHED_CATALOG, encoding="utf-8")
+    (cache / "paid-catalog.gen2.toml").write_text(_CACHED_CATALOG, encoding="utf-8")
     assert [row.model for row in curated_paid(home=tmp_path)] == ["cached-1"]
     assert [p.id for p in curated_providers(home=tmp_path)] == ["cached"]
 
@@ -183,9 +209,9 @@ def test_home_is_read_where_it_cannot_be_written(tmp_path, monkeypatch, llmbroke
     monkeypatch.setattr(home, "_is_writable", lambda path: path != tmp_path)
     cache = llmbroker_home / "presets"
     cache.mkdir(parents=True, exist_ok=True)
-    (cache / "paid-catalog.toml").write_text(_CACHED_CATALOG, encoding="utf-8")
+    (cache / "paid-catalog.gen2.toml").write_text(_CACHED_CATALOG, encoding="utf-8")
     (tmp_path / "presets").mkdir()
-    (tmp_path / "presets" / "paid-catalog.toml").write_text(_MOUNTED_CATALOG, encoding="utf-8")
+    (tmp_path / "presets" / "paid-catalog.gen2.toml").write_text(_MOUNTED_CATALOG, encoding="utf-8")
     assert [row.model for row in curated_paid(home=tmp_path)] == ["mounted-1"]
     assert [p.id for p in curated_providers(home=tmp_path)] == ["mounted"]
 

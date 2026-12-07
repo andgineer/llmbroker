@@ -43,7 +43,7 @@ from llmbroker import LLMConfig
 gateway = LLMConfig(
     name="frontier",
     model="claude-opus-4-8",
-    base_url="https://api.anthropic.com/v1",  # any OpenAI-compatible endpoint
+    base_url="https://api.anthropic.com/v1",  # the provider's endpoint
     api_key_ref="ANTHROPIC_API_KEY",
 )
 broker = llmbroker.Broker(direct=[gateway])
@@ -200,9 +200,11 @@ if result.tool_calls:
 `run_tool_loop` and `arun_tool_loop` accept a direct client in place of the broker
 and repeat these calls for you. See [Tools & agents](tools.md#direct).
 
-A catalog alias accepts tools without extra parameters. Some models accept function
-tools on chat completions only with a particular parameter; for example, the OpenAI
-models behind `gpt`, `gpt-mini`, and `gpt-fast` require `reasoning_effort="none"`.
+A catalog alias accepts tools without extra parameters. A provider that serves tools
+on its newest models only through its own API is called through that API, with the
+same request you write for every other model: the OpenAI lines behind `gpt`,
+`gpt-mini`, and `gpt-fast` go through OpenAI's Responses API. Some models accept
+function tools only with a particular parameter, such as `reasoning_effort="none"`.
 The catalog line records this, and llmbroker adds those parameters to every `chat`
 that includes `tools`, and only then; a call without tools keeps the model's
 defaults. Values you pass in `params` take precedence, key by key. When the alias
@@ -215,22 +217,30 @@ them, pass `tool_params=` to `LLMConfig` or pass `params=` on each call.
 ## Request parameters {#params}
 
 Direct calls can include any parameter supported by the selected model, such as
-reasoning effort, temperature, a token limit, or `seed`. The `params` mapping is
-added to the request body unchanged. Synchronous and asynchronous clients accept
-it in `ask()`, `chat()`, and `stream()`:
+reasoning effort, temperature, or a token limit (`max_tokens`). Write `params` in
+chat-completions form whatever the provider. Where the provider's API has a
+parameter under another name — the token limit, reasoning effort, response
+format, verbosity, `tool_choice` — llmbroker translates it; every other key is
+forwarded as written. Synchronous and asynchronous clients accept `params` in
+`ask()`, `chat()`, and `stream()`:
 
 ```python
 client = broker.direct("opus")
 client.ask("...", params={"reasoning_effort": "low", "temperature": 0})
 ```
 
-llmbroker does not validate or modify values in `params`. If the provider does
-not support a parameter, its error response is returned to the application. Put
+llmbroker does not validate the values in `params` and never silently drops a
+setting. On lines served through Responses, `text` and `reasoning` must be objects,
+or `ValueError` is raised. If the
+provider's API does not have a parameter (for example `seed` or `stop` on OpenAI
+models served through the Responses API), the provider rejects the request and
+its error is returned to the application. Put
 provider API parameters inside `params`; pass llmbroker parameters such as
 `messages=` and `timeout=` separately.
 
 llmbroker constructs `model`, `messages`, `stream`, `stream_options`, and `tools`
-itself. Passing any of them in `params` raises `ValueError` naming the field. This
+itself, and on lines served through Responses also `input` and `instructions`.
+Passing any of them in `params` raises `ValueError` naming the field. This
 prevents replacement of the selected model or an incompatible change to the
 response mode. `tool_choice` is allowed, so
 `params={"tool_choice": "required"}` overrides the `"auto"` value set with

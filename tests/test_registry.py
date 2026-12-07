@@ -176,6 +176,30 @@ def test_stored_weight_is_clamped_not_raised(stored, expected):
     assert cfg.weight == expected
 
 
+# ── api ──────────────────────────────────────────────────────────────────────
+
+
+def test_load_api_on_entries(tmp_path):
+    f = tmp_path / "llms.toml"
+    f.write_text(
+        '[[llms]]\nname="a"\nbase_url="https://a/v1"\nmodel="m"\napi_key_ref="K"\napi="responses"\n'
+        '[[llms]]\nname="b"\nbase_url="https://b/v1"\nmodel="m"\napi_key_ref="K"\n'
+    )
+    configs = {c.name: c for c in asyncio.run(Registry(f).load())}
+    assert (configs["a"].api, configs["b"].api) == ("responses", "chat")
+
+
+@pytest.mark.parametrize("raw", ['"soap"', "1"])
+def test_load_unknown_api_raises_naming_the_entry(tmp_path, raw):
+    f = tmp_path / "llms.toml"
+    f.write_text(
+        f'[[llms]]\nname="bad-entry"\nbase_url="https://a/v1"\nmodel="m"'
+        f'\napi_key_ref="K"\napi={raw}\n'
+    )
+    with pytest.raises(ValueError, match="bad-entry.*unknown provider api"):
+        asyncio.run(Registry(f).load())
+
+
 # ── SQLite registry tests ─────────────────────────────────────────────────────
 
 

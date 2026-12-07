@@ -283,10 +283,11 @@ reply = broker.ask(
 )
 ```
 
-`response_format` is passed to the selected model unchanged. Synchronous and
+`response_format` reaches the selected model in the form you wrote it. Synchronous and
 asynchronous clients accept it in `ask`, `chat`, and `stream`. The value uses the
-provider's OpenAI-compatible format.
-llmbroker does not inspect it.
+chat-completions format whatever the provider; for a provider called through its
+own API, llmbroker moves it to that API's equivalent field. llmbroker does not
+check the schema itself.
 
 **Schema compliance is not guaranteed.** Some models consistently follow a
 strict schema, while others accept the parameter but return another shape.

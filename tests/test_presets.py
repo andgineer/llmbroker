@@ -9,7 +9,7 @@ import urllib.error
 import pytest
 
 from llmbroker.broker import presets
-from llmbroker.broker.presets import PresetSource, fetch_preset_text
+from llmbroker.broker.presets import PresetSource, fetch_preset_text, preset_file_name
 from llmbroker.standalone.registry import parse_model_list
 
 # ── Preset name parsing ──────────────────────────────────────────────────────
@@ -146,7 +146,7 @@ def offline(monkeypatch):
 
 
 def _cached(home, name: str, text: str) -> None:
-    path = home / "presets" / f"{name}.toml"
+    path = home / "presets" / preset_file_name(name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
 
@@ -203,7 +203,7 @@ def test_refresh_raises_and_leaves_the_previous_copy(tmp_path, offline):
     _cached(tmp_path, "paid-catalog", "previous")
     with pytest.raises(ValueError, match="offline"):
         PresetSource(tmp_path).refresh("paid-catalog")
-    assert (tmp_path / "presets" / "paid-catalog.toml").read_text() == "previous"
+    assert (tmp_path / "presets" / "paid-catalog.gen2.toml").read_text() == "previous"
 
 
 def test_nowhere_writable_still_reads_and_writes_nothing(monkeypatch, tmp_path):

@@ -13,6 +13,12 @@ Curated LLM lists ship in the wheel and are also fetched over HTTPS from the
 repository's default branch, so a list update is a plain commit independent of
 any package version.
 
+**A release reads each curated file at a generation fixed in its code.** A change
+that an older release would misread goes into a new generation's file. An older
+generation's file keeps receiving every change its readers read correctly, so
+installed releases keep moving to current models
+([`decisions.md`](../decisions.md#a-curated-file-per-reader-generation)).
+
 **The bundled copy is a floor, never a source.** The lookup order is fetch, then
 the machine's cached copy, then the copy in the wheel; only when all three are
 missing is a preset an error. Without the last step a first run with no network

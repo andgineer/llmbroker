@@ -4,11 +4,23 @@
 
 | # | plan | readiness | what it is |
 |---|---|---|---|
-| 1 | [`release-pipeline.md`](release-pipeline.md) | source-bound on `095c469ff`; CI workflows only, independent of the rest | the `github-pages` concurrency group cancels CI, and the publish gate then skips the release — v1.10.2 and v1.10.4 never reached PyPI |
-| 2 | [`host-gaps.md`](host-gaps.md) | source-bound on `7daec8c3c`; three independent items | what a host built around the library: a caller's budget that the pass after a key re-read overruns, a key re-read the synchronous broker does not pass through, and default secrets that cannot list the names they hold |
-| 3 | [`futile-wait.md`](futile-wait.md) | source-bound on `7daec8c3c`; implement on top of row 2's handover | a call whose `wait` ends before any cooling model returns is held for the whole budget and then given the error that was known at the start; it ends at once instead |
-| 4 | [`architecture-simplification.md`](architecture-simplification.md) | source-bound on `67659c350`; revalidate against the working tree first | consolidate stream ownership and attempt settlement, remove duplicate rebuilds, acknowledge journal writes, simplify deadlines and backend rating storage; retain the alternative-answer contract |
-| 5 | [`caller-visibility.md`](caller-visibility.md) | functional; concretize after row 4 | what a caller can see of a call it made: usage from a streamed direct call, journal rows for direct calls, and latency plus the learned latency bound in what the broker reports |
+| 1 | [`provider-apis.md`](provider-apis.md) | source-bound on `135242965` plus the uncommitted 2026-12-07 preset refresh; ships in one release with that refresh | each provider is called through its own API: one wire module per API behind the same caller shape, so `gpt` and `gpt-mini` take tools on OpenAI's newest models |
+| 2 | [`catalog-generations.md`](catalog-generations.md) | source-bound on the provider-apis working tree; implement after provider-apis ships | the curated files keep an installed release on current models per generation, but cannot tell it when nothing works any more; an `upgrade` notice per alias or file, raised as `UpgradeRequiredError`, plus a check that each generation still loads under its readers |
+| 3 | [`release-pipeline.md`](release-pipeline.md) | source-bound on `095c469ff`; CI workflows only, independent of the rest | the `github-pages` concurrency group cancels CI, and the publish gate then skips the release — v1.10.2 and v1.10.4 never reached PyPI |
+| 4 | [`host-gaps.md`](host-gaps.md) | source-bound on `7daec8c3c`; three independent items | what a host built around the library: a caller's budget that the pass after a key re-read overruns, a key re-read the synchronous broker does not pass through, and default secrets that cannot list the names they hold |
+| 5 | [`futile-wait.md`](futile-wait.md) | source-bound on `7daec8c3c`; implement on top of row 4's handover | a call whose `wait` ends before any cooling model returns is held for the whole budget and then given the error that was known at the start; it ends at once instead |
+| 6 | [`architecture-simplification.md`](architecture-simplification.md) | source-bound on `67659c350`; revalidate against the working tree first | consolidate stream ownership and attempt settlement, remove duplicate rebuilds, acknowledge journal writes, simplify deadlines and backend rating storage; retain the alternative-answer contract |
+| 7 | [`caller-visibility.md`](caller-visibility.md) | functional; concretize after row 5 | what a caller can see of a call it made: usage from a streamed direct call, journal rows for direct calls, and latency plus the learned latency bound in what the broker reports |
+
+Provider APIs comes first because the preset refresh waiting in the working tree points
+`gpt` and `gpt-mini` at models that take tools only through OpenAI's own API; releasing the
+refresh without it would ship two aliases that fail on tools. It touches the request builder
+and the stream parser the refactor also rewrites, so the refactor's revalidation reads its
+handover.
+
+Catalog generations comes next because every release shipped without it is one more release
+the curated files can never notify: the sooner a release carries the notice reader, the
+fewer installs are left that cannot be told to upgrade.
 
 Host gaps comes before the refactor because each of its items is a workaround standing in a
 host today, each is small enough to review on its own, and none changes stored data. Its
@@ -32,8 +44,8 @@ places caller visibility adds to — the stream handle, the journal's call rows 
 read the aggregates derive from — so visibility is designed once, on settled contracts. A journaled direct call also needs a
 mark the stored row does not carry, and the refactor changes the stored row too; done in
 this order a database host resets its journal once. Its batches form one implementation
-and review unit; complete all of them before concretizing caller visibility. No plan
-requires a joint release with another.
+and review unit; complete all of them before concretizing caller visibility. Provider APIs
+ships in one release with the preset refresh; no other plan requires a joint release.
 
 ## Detail horizon
 

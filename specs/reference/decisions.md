@@ -613,6 +613,19 @@ preset. Switching the *automatic* fetching off is a different act and is offered
 because it moves the fetching rather than ending it
 ([`no-automatic-fetch-means-none-at-start-either`](#no-automatic-fetch-means-none-at-start-either)).
 
+### a-curated-file-per-reader-generation
+
+**Blocks:** one curated file shared by every release; freezing an older generation's file;
+pinning the fetch to a version tag.
+**Why:** every installed release fetches the default branch
+([`unconditional-list-refresh`](#unconditional-list-refresh)) and ignores keys it does not
+know, so a change an old reader misreads — a model reachable only through an API it cannot
+speak — breaks it without any upgrade. A generation per reader lets that change land for the
+releases that understand it, while the older file keeps taking every change its readers
+handle, so they do not decay either.
+**Alternative weighed:** a minimum-version field in one shared file. An old reader would
+have to understand the field before its first use, and the releases already installed do not.
+
 ### no-automatic-fetch-means-none-at-start-either
 
 Turning off the automatic refresh turns off the fetch that fills an empty
@@ -1118,8 +1131,8 @@ listed model needs for a tool call is curated data on its catalog line instead
 ### a-catalog-line-carries-its-tool-parameters
 
 **Blocks:** a host passing provider parameters so a catalog alias accepts tools; sending
-such parameters from code keyed by provider; translating to a provider's non-chat API.
-**Why:** whether a model accepts tools on chat completions, and with which parameters, is
+such parameters from code keyed by provider.
+**Why:** whether a model accepts tools on its provider's API, and with which parameters, is
 a fact about the version an alias points at, so it must move when the alias moves — in the
 host it would make application code change with the model version, which the alias
 exists to prevent. The code still knows no provider's vocabulary and never touches the
@@ -1144,6 +1157,19 @@ price, and it is what the first one paid
 ([`freetier-providers.md`](freetier-providers.md#schema-constrained-output-measured-2026-09-05)).
 
 ---
+
+### a-provider-speaks-its-own-api
+
+**Blocks:** pooling or listing only what a provider serves on chat completions; a per-caller
+switch between APIs; a translation spread across the call sites.
+**Why:** an alias or a pool entry is a promise that every request shape llmbroker offers
+works on it. A provider that moves features to its own API (OpenAI's tools on its newest
+models are served only by Responses) would otherwise force the catalog to hold its best
+models back, or leave callers a model that fails on tools. The caller-facing shape stays
+chat completions, the shape every pooled provider already speaks, so translation is confined
+to one module per API and the rest of the call path never sees which wire answered.
+**Alternative weighed:** dropping such models from the catalog. It keeps the code smaller and
+leaves `gpt` a generation behind for as long as OpenAI keeps tools off chat completions.
 
 ## Rejected
 

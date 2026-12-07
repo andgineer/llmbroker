@@ -1,5 +1,5 @@
-"""Direct single-model client: no pool, no failover, no journal. Reuses the
-request/response primitives in ``chat.py``."""
+"""Direct single-model client: no pool, no failover, no journal. Reuses the call
+primitives in ``chat.py`` and the provider's wire."""
 
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass
@@ -10,7 +10,6 @@ import httpx
 from llmbroker.chat import (
     NO_DELTA,
     aiter_chat_chunks,
-    build_chat_request,
     completion_from_response,
     empty_answer_error,
     iter_chat_chunks,
@@ -20,7 +19,8 @@ from llmbroker.chat import (
 )
 from llmbroker.exceptions import LLMTimeoutError
 from llmbroker.http_status import DETAIL_SNIPPET, ERROR_FLOOR
-from llmbroker.models import Usage
+from llmbroker.models import DEFAULT_API, Usage
+from llmbroker.wire.protocol import Wire, wire_for
 
 _DEFAULT_TIMEOUT = 60.0
 
@@ -43,12 +43,12 @@ def _messages(prompt: str | None, messages: list[dict] | None) -> list[dict]:
     return [{"role": "user", "content": prompt}]
 
 
-def _result(resp: httpx.Response, model: str) -> DirectResult:
+def _result(resp: httpx.Response, model: str, wire: Wire) -> DirectResult:
     """Build a ``DirectResult`` from a completed response, raising on an error status
     and on a 200 that carried no answer."""
     if resp.status_code >= ERROR_FLOOR:
         raise provider_error(resp.status_code, resp.text[:DETAIL_SNIPPET], resp.headers)
-    text, tool_calls, usage = completion_from_response(resp, model)
+    text, tool_calls, usage = completion_from_response(resp, model, wire)
     return DirectResult(text=text, usage=usage, tool_calls=tool_calls)
 
 
@@ -66,13 +66,15 @@ class AsyncDirectClient:
         timeout: float = _DEFAULT_TIMEOUT,
         client: httpx.AsyncClient | None = None,
         tool_params: Mapping[str, object] | None = None,
+        api: str = DEFAULT_API,
     ) -> None:
         self._model = model
         self._timeout = timeout
         self._http = client
         self._owns_http = client is None
+        self._wire = wire_for(api)
         self._request = partial(
-            build_chat_request,
+            self._wire.build_request,
             base_url,
             model,
             api_key,
@@ -113,7 +115,7 @@ class AsyncDirectClient:
             )
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError("direct call timed out") from exc
-        return _result(resp, self._model)
+        return _result(resp, self._model, self._wire)
 
     async def stream(
         self,
@@ -140,8 +142,8 @@ class AsyncDirectClient:
                     detail = (await resp.aread()).decode(errors="replace")[:DETAIL_SNIPPET]
                     raise provider_error(resp.status_code, detail, resp.headers)
                 produced = False
-                async for chunk in aiter_chat_chunks(resp, self._model):
-                    delta, _, _ = parse_stream_chunk(chunk, self._model)
+                async for chunk in aiter_chat_chunks(resp, self._model, self._wire):
+                    delta, _, _ = parse_stream_chunk(chunk, self._model, self._wire)
                     if delta:
                         produced = True
                         yield delta
@@ -176,13 +178,15 @@ class DirectClient:
         timeout: float = _DEFAULT_TIMEOUT,
         client: httpx.Client | None = None,
         tool_params: Mapping[str, object] | None = None,
+        api: str = DEFAULT_API,
     ) -> None:
         self._model = model
         self._timeout = timeout
         self._http = client
         self._owns_http = client is None
+        self._wire = wire_for(api)
         self._request = partial(
-            build_chat_request,
+            self._wire.build_request,
             base_url,
             model,
             api_key,
@@ -223,7 +227,7 @@ class DirectClient:
             )
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError("direct call timed out") from exc
-        return _result(resp, self._model)
+        return _result(resp, self._model, self._wire)
 
     def stream(
         self,
@@ -252,8 +256,8 @@ class DirectClient:
                     detail = resp.read().decode(errors="replace")[:DETAIL_SNIPPET]
                     raise provider_error(resp.status_code, detail, resp.headers)
                 produced = False
-                for chunk in iter_chat_chunks(resp, self._model):
-                    delta, _, _ = parse_stream_chunk(chunk, self._model)
+                for chunk in iter_chat_chunks(resp, self._model, self._wire):
+                    delta, _, _ = parse_stream_chunk(chunk, self._model, self._wire)
                     if delta:
                         produced = True
                         yield delta

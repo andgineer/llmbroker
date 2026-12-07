@@ -75,7 +75,7 @@ async def _seeded(tmp_path, configs=(_OWN,)) -> None:
 def _warm_catalog(home, text: str = _CATALOG) -> None:
     cache = home / "presets"
     cache.mkdir(parents=True, exist_ok=True)
-    (cache / "paid-catalog.toml").write_text(text)
+    (cache / "paid-catalog.gen2.toml").write_text(text)
 
 
 async def _settle(broker: AsyncBroker) -> None:

@@ -40,9 +40,10 @@ reached through the routing methods, which route and learn.
 
 ## What a direct call may carry
 
-**A direct call forwards the caller's own request parameters untouched.** The
+**A direct call carries the caller's own request parameters, translated only where
+the provider's API has the same parameter under another name, and never dropped.** The
 caller named the model, so its parameters are the provider's vocabulary and not
-llmbroker's: nothing here interprets, validates, rewrites or defaults one, and no
+llmbroker's: nothing here validates or defaults one, and no
 promise is made that a provider honors it — an unsupported parameter is the
 caller's error and the provider's own message is the report of it
 ([`../decisions.md`](../decisions.md#request-parameters-are-a-mapping)). The
@@ -53,7 +54,7 @@ is a property of naming the model; what a routed request may carry is
 
 **A model's own tool parameters ride every request to it that carries tools, and
 only those, whichever path reaches it.** They are what a catalog line states its
-model needs to accept tools on chat completions, or what a fully stated config
+model needs to accept tools, or what a fully stated config
 states for itself, and they sit under the caller's parameters, which win key by
 key. They are data about one model, never code keyed by a provider, so the rule
 above still holds: nothing here decides what a provider takes
@@ -78,6 +79,12 @@ which is the failure the catalog exists to prevent
 ([`../decisions.md`](../decisions.md#speed-is-a-catalog-tier)). How that curation
 is carried out is a runbook shipped beside the catalog, not a rule of the
 library.
+
+**A catalog line works for every request shape llmbroker offers, tools included,
+or it is not listed.** A provider whose newest models take some request shape only
+on its own API is called through that API
+([`../decisions.md`](../decisions.md#a-provider-speaks-its-own-api)); a line that
+fails a shape on every API llmbroker speaks is left out, not listed half-working.
 
 **A line carries the parameters its model needs for tool calls, measured like its
 id.** They are a fact about the version the alias points at, so they move with the

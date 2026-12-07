@@ -22,6 +22,23 @@ _MIN_USABLE_PROVIDERS = 2
 
 RESERVED_BODY_KEYS = frozenset({"model", "messages", "stream", "stream_options", "tools"})
 
+# Here rather than beside the wires: they import this module, and a config validates its api.
+PROVIDER_APIS = frozenset({"chat", "responses"})
+DEFAULT_API = "chat"
+
+
+def check_api(api: object) -> None:
+    """Refuse a provider API no wire speaks.
+
+    >>> check_api("soap")
+    Traceback (most recent call last):
+    ValueError: unknown provider api 'soap' — known: chat, responses
+    """
+    if not isinstance(api, str) or api not in PROVIDER_APIS:
+        raise ValueError(
+            f"unknown provider api {api!r} — known: {', '.join(sorted(PROVIDER_APIS))}",
+        )
+
 
 def check_request_params(params: Mapping[str, object]) -> None:
     """Refuse a request key llmbroker builds itself: merged, it would silently break the
@@ -94,6 +111,19 @@ def _tool_params_from_metadata(raw: object, name: str) -> dict[str, object]:
     return kept
 
 
+def _api_from_metadata(raw: object, name: str) -> str:
+    """Read a stored provider API, falling back to the default instead of raising, for the
+    same reason a stored weight is clamped."""
+    if raw is None:
+        return DEFAULT_API
+    try:
+        check_api(raw)
+    except ValueError:
+        logger.warning("entry %s: ignoring api %r — using %r", name, raw, DEFAULT_API)
+        return DEFAULT_API
+    return str(raw)
+
+
 @dataclass(frozen=True, slots=True)
 class LLMConfig:
     """Pure config for one LLM — no secret, safe to expose. ``from_preset`` says our
@@ -110,8 +140,10 @@ class LLMConfig:
     # What the model needs on a request that carries tools, applied under the caller's
     # own parameters. Out of the hash: a mapping is not hashable, and identity is the name.
     tool_params: Mapping[str, object] = field(default_factory=dict, hash=False)
+    api: str = DEFAULT_API
 
     def __post_init__(self) -> None:
+        check_api(self.api)
         check_request_params(self.tool_params)
         object.__setattr__(self, "tool_params", dict(self.tool_params))
 
@@ -132,6 +164,12 @@ class LLMConfig:
         {'weight': 0.7}
         >>> replace(curated, tool_params={"reasoning_effort": "none"}).to_metadata()
         {'tool_params': {'reasoning_effort': 'none'}}
+        >>> on_responses = replace(curated, api="responses")
+        >>> on_responses.to_metadata()
+        {'api': 'responses'}
+        >>> LLMConfig.from_metadata(name="g", base_url="u", model="m", api_key_ref="K",
+        ...                         metadata=on_responses.to_metadata()).api
+        'responses'
         """
         metadata: dict[str, object] = {}
         if self.parallel is not None:
@@ -144,6 +182,8 @@ class LLMConfig:
             metadata["weight"] = self.weight
         if self.tool_params:
             metadata["tool_params"] = dict(self.tool_params)
+        if self.api != DEFAULT_API:
+            metadata["api"] = self.api
         return metadata
 
     @classmethod
@@ -174,6 +214,7 @@ class LLMConfig:
             alias=alias,
             weight=_weight_from_metadata(metadata.get("weight"), name),
             tool_params=_tool_params_from_metadata(metadata.get("tool_params"), name),
+            api=_api_from_metadata(metadata.get("api"), name),
         )
 
 

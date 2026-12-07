@@ -3,7 +3,7 @@
 import tomllib
 from pathlib import Path
 
-from llmbroker.models import KeyInfo, LLMConfig, ModelList, check_weight
+from llmbroker.models import DEFAULT_API, KeyInfo, LLMConfig, ModelList, check_api, check_weight
 
 
 def _int_or_none(value: object) -> int | None:
@@ -26,6 +26,16 @@ def _weight_from_entry(raw: object, name: object) -> float:
     return numeric
 
 
+def _api_from_entry(raw: object, name: object) -> str:
+    if raw is None:
+        return DEFAULT_API
+    try:
+        check_api(raw)
+    except ValueError as exc:
+        raise ValueError(f"Registry: entry {name!r}: {exc}") from exc
+    return str(raw)
+
+
 def config_from_entry(entry: dict) -> LLMConfig | None:
     name = entry.get("name")
     base_url = entry.get("base_url")
@@ -40,6 +50,7 @@ def config_from_entry(entry: dict) -> LLMConfig | None:
         # The file is llmbroker's own output, so everything in it came from a preset.
         from_preset=True,
         weight=_weight_from_entry(entry.get("weight"), name),
+        api=_api_from_entry(entry.get("api"), name),
     )
 
 

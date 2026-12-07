@@ -9,15 +9,18 @@ import pytest
 from llmbroker.chat import (
     _BODY_SNIPPET,
     _parse_completion,
-    build_chat_request,
-    message_from_response,
     parse_stream_chunk,
-    parse_tool_calls,
-    parse_usage,
     retry_after_seconds,
 )
 from llmbroker.exceptions import InvalidProviderResponseError
 from llmbroker.models import RESERVED_BODY_KEYS, LLMConfig
+from llmbroker.wire.chat_completions import (
+    CHAT_COMPLETIONS,
+    build_chat_request,
+    message_from_response,
+    parse_tool_calls,
+    parse_usage,
+)
 
 _CONFIG = LLMConfig(
     name="p1",
@@ -263,7 +266,7 @@ def test_parse_usage_keeps_the_largest_count_a_column_can_hold():
 
 def test_parse_usage_keeps_a_good_answer_when_only_the_counts_are_junk():
     data = json.loads('{"choices":[{"message":{"content":"hi"}}],"usage":{"cost":1e400}}')
-    content, tool_calls, usage, _ = _parse_completion(data, "m")
+    content, tool_calls, usage, _ = _parse_completion(data, "m", CHAT_COMPLETIONS)
     assert content == "hi"
     assert tool_calls is None
     assert usage is not None and usage.extra is None
@@ -278,7 +281,7 @@ def test_any_parse_failure_becomes_an_invalid_provider_response():
             raise ValueError("provider body from hell")
 
     with pytest.raises(InvalidProviderResponseError) as exc_info:
-        _parse_completion(Hostile(), "m")
+        _parse_completion(Hostile(), "m", CHAT_COMPLETIONS)
     assert exc_info.value.model == "m"
 
 
@@ -292,13 +295,15 @@ _MALFORMED_CHUNKS = [
 
 def test_parse_stream_chunk_returns_the_delta_and_the_usage():
     chunk = {"choices": [{"delta": {"content": "Hi"}}], "usage": {"total_tokens": 3}}
-    delta, usage, _ = parse_stream_chunk(chunk, "m")
+    delta, usage, _ = parse_stream_chunk(chunk, "m", CHAT_COMPLETIONS)
     assert delta == "Hi"
     assert usage is not None and usage.total_tokens == 3
 
 
 def test_parse_stream_chunk_on_a_usage_only_chunk():
-    delta, usage, _ = parse_stream_chunk({"choices": [], "usage": {"total_tokens": 7}}, "m")
+    delta, usage, _ = parse_stream_chunk(
+        {"choices": [], "usage": {"total_tokens": 7}}, "m", CHAT_COMPLETIONS
+    )
     assert delta == ""
     assert usage is not None and usage.total_tokens == 7
 
@@ -310,7 +315,7 @@ def test_parse_stream_chunk_on_a_usage_only_chunk():
 )
 def test_parse_stream_chunk_on_a_malformed_shape_is_an_invalid_provider_response(chunk):
     with pytest.raises(InvalidProviderResponseError) as exc_info:
-        parse_stream_chunk(chunk, "m")
+        parse_stream_chunk(chunk, "m", CHAT_COMPLETIONS)
     err = exc_info.value
     assert err.model == "m"
     assert err.detail == str(chunk)
@@ -320,7 +325,7 @@ def test_parse_stream_chunk_on_a_malformed_shape_is_an_invalid_provider_response
 def test_parse_stream_chunk_truncates_a_long_malformed_chunk():
     chunk = {"choices": [{"delta": None}], "pad": "x" * (_BODY_SNIPPET * 2)}
     with pytest.raises(InvalidProviderResponseError) as exc_info:
-        parse_stream_chunk(chunk, "m")
+        parse_stream_chunk(chunk, "m", CHAT_COMPLETIONS)
     assert len(exc_info.value.detail or "") == _BODY_SNIPPET
 
 

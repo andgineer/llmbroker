@@ -356,3 +356,64 @@ def test_sync_broker_direct_without_a_key_raises_before_any_stream(tmp_path):
         pytest.raises(MissingKeyError),
     ):
         broker.for_scope("alice").direct("opus")
+
+
+# --------------------------------------------------------------------------- #
+# a declaration's api reaches the client
+# --------------------------------------------------------------------------- #
+
+_ON_RESPONSES = LLMConfig(
+    name="openai-x",
+    alias="gpt",
+    base_url="https://openai/v1",
+    model="x",
+    api_key_ref="K",
+    api="responses",
+)
+
+
+def _responses_ok(seen: list[str]):
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        output = [
+            {"type": "message", "content": [{"type": "output_text", "text": "via responses"}]}
+        ]
+        return httpx.Response(200, json={"status": "completed", "output": output})
+
+    return handler
+
+
+def test_direct_calls_a_declaration_through_its_api(tmp_path):
+    seen: list[str] = []
+    mock = httpx.AsyncClient(transport=httpx.MockTransport(_responses_ok(seen)), timeout=1.0)
+
+    async def run():
+        with patch("llmbroker.chat.make_client", return_value=mock):
+            async with AsyncBroker(
+                registry=_registry(tmp_path),
+                secrets=DictSecrets({"K": "test"}),
+                store=FileStore(tmp_path / "store"),
+                sync=None,
+                direct=[_ON_RESPONSES],
+            ) as broker:
+                return (await (await broker.direct("gpt")).ask("hi")).text
+
+    assert asyncio.run(run()) == "via responses"
+    assert seen == ["https://openai/v1/responses"]
+
+
+def test_sync_direct_calls_a_declaration_through_its_api(tmp_path):
+    seen: list[str] = []
+    mock = httpx.Client(transport=httpx.MockTransport(_responses_ok(seen)), timeout=1.0)
+    with (
+        patch("llmbroker.direct.httpx.Client", return_value=mock),
+        Broker(
+            registry=_registry(tmp_path),
+            secrets=DictSecrets({"K": "test"}),
+            store=FileStore(tmp_path / "store"),
+            sync=None,
+            direct=[_ON_RESPONSES],
+        ) as broker,
+    ):
+        assert broker.direct("gpt").ask("hi").text == "via responses"
+    assert seen == ["https://openai/v1/responses"]

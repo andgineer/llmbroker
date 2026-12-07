@@ -23,13 +23,28 @@ PRESET_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 PAID_CATALOG = "paid-catalog"
 POOL_PRESET = "freetier"
 _PRESET_URL = (
-    "https://raw.githubusercontent.com/andgineer/llmbroker/main/src/llmbroker/presets/{name}.toml"
+    "https://raw.githubusercontent.com/andgineer/llmbroker/main/src/llmbroker/presets/{file}"
 )
+# The generation of each curated file this release reads; an unlisted name is generation 1.
+_GENERATIONS = {PAID_CATALOG: 2}
+
+
+def preset_file_name(name: str) -> str:
+    """The file a preset is kept in — remotely, in the wheel and in the cache — at the
+    generation this release reads.
+
+    >>> preset_file_name("paid-catalog"), preset_file_name("freetier")
+    ('paid-catalog.gen2.toml', 'freetier.toml')
+    """
+    generation = _GENERATIONS.get(name, 1)
+    return f"{name}.toml" if generation == 1 else f"{name}.gen{generation}.toml"
+
+
 _FETCH_TIMEOUT = 10
 
 
 def fetch_preset_text(name: str) -> str:
-    """Download ``presets/<name>.toml`` from the catalog.
+    """Download the preset's file from the catalog.
 
     Every failure is a ``ValueError`` carrying an admin-readable message: nothing
     has been touched yet, so the sync simply does not happen.
@@ -38,7 +53,7 @@ def fetch_preset_text(name: str) -> str:
         raise ValueError(
             f"invalid preset name '{name}' (use letters, digits, hyphens, underscores)",
         )
-    url = _PRESET_URL.format(name=name)
+    url = _PRESET_URL.format(file=preset_file_name(name))
     # Read and decode share the connect phase's try: a body dying mid-stream raises
     # TimeoutError/IncompleteRead, and best-effort callers catch ValueError only.
     try:
@@ -79,7 +94,7 @@ def _check_fetched_urls(name: str, data: dict) -> None:
 def bundled_preset_text(name: str) -> str | None:
     """The copy shipped in the wheel — the floor under the chain, so a first run with
     no network and a cold cache still has a model list to start from."""
-    resource = resources.files("llmbroker").joinpath("presets", f"{name}.toml")
+    resource = resources.files("llmbroker").joinpath("presets", preset_file_name(name))
     try:
         return resource.read_text(encoding="utf-8")
     except (OSError, ModuleNotFoundError):
@@ -172,7 +187,9 @@ class PresetSource:
         self._write_cache(name, fetch_preset_text(name))
 
     def _path(self, name: str) -> Path | None:
-        return None if self.cache_dir is None else self.cache_dir / "presets" / f"{name}.toml"
+        return (
+            None if self.cache_dir is None else self.cache_dir / "presets" / preset_file_name(name)
+        )
 
     def _cached(self, name: str) -> str | None:
         path = self._path(name)

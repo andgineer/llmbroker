@@ -1,0 +1,122 @@
+# Plan — an installed release is told when only an upgrade helps
+
+**Status: source-bound on the provider-apis working tree.** Implement after provider-apis
+ships. That release already reads each curated file at a generation fixed in code
+(`preset_file_name` in `broker/presets.py`; the paid catalog is at generation 2), and
+`decisions.md#a-curated-file-per-reader-generation` records why. This plan adds what a
+generation cannot do on its own.
+
+## The defect
+
+An older generation's file keeps every installed release on current models for as long as
+some model works under what that release understands. When none does, the release has no
+way to learn it: it calls a model that refuses it, and the host sees a provider's 400 with
+nothing saying "upgrade". A generation-1 reader cannot be taught this after the fact. So
+the sooner a release carries a reader for the notice, the fewer installs are left that can
+never receive one.
+
+There is also no check that a generation's file still loads under the releases that read
+it. Batch 3 of provider-apis did that by hand, in throwaway venvs.
+
+## The rule this plan establishes
+
+1. **The curated file can say "upgrade", and the release passes that on.** There are two
+   levels:
+   - **Advance notice.** A line that still serves a model, but whose generation is about to
+     lose it, carries an `upgrade` text. Every resolution of that alias logs the text at
+     warning level.
+   - **Upgrade required.** A line with an `upgrade` text and no `model` means nothing in
+     this generation works. A call naming the alias raises `UpgradeRequiredError` carrying
+     the text, which names the first llmbroker release that serves it. The model served
+     before is not kept, because the curator found that nothing works.
+
+   A file-level `[notice] upgrade = "..."` is logged at warning level on every read for use.
+   It covers the free-tier pool, whose entries are never named by a caller.
+2. **A generation's file is checked against its readers before it is pushed.**
+3. **A generation is retired only by notice.** Its file gets a file-level notice and keeps
+   its last working lines. It is deleted only when no line in it works any more.
+
+## Work order
+
+### Batch 1 — the reader
+
+1. `exceptions.py`: `UpgradeRequiredError(UnknownModelError)`, re-exported from
+   `llmbroker/__init__.py`. A host that already catches an unresolved alias keeps catching
+   it.
+2. Bump the paid catalog to generation 3 in `_GENERATIONS`, and add
+   `presets/paid-catalog.gen3.toml`, a copy of generation 2. Generation-2 readers ignore
+   `upgrade`, so a notice written into gen 2 would be silently dropped. The reader has to
+   arrive with a new generation. The generation-2 file stays and is maintained like
+   generation 1.
+3. `broker/curated.py`:
+   - a model row carries `upgrade: str = ""`;
+   - a row with `upgrade` and no `model` is kept as a notice row (today it is skipped);
+   - `catalog_alias_targets` returns notice rows alongside targets.
+4. `broker/aliases.py`, in `_each_declaration`:
+   - a notice row's alias goes into `unresolved` with its text, marked so that the raise
+     site raises `UpgradeRequiredError` and not the plain unresolved error. This applies
+     even where `previous` served the alias. Follow `DeclaredModels.unresolved` to the raise
+     site;
+   - a row with a model and an `upgrade` text resolves as usual and logs the text at warning
+     level on every resolution.
+5. File-level notice: log it wherever a file is parsed for use, meaning `_catalog_targets`
+   for the paid catalog and the model-list read in the refresher and sync. Not on the
+   key-help read.
+6. If freetier needs notices, the same applies: it moves to generation 2. Do it in this
+   batch, so the pool reader carries file-level notices from this release on.
+
+Gate: `invoke pre`, `invoke test`.
+
+### Batch 2 — the guard and the curation process
+
+1. `tasks.py`: `invoke catalog-compat`. For every generation file in `presets/`:
+   - install the newest PyPI release that reads that generation into a throwaway venv,
+     using a table in `tasks.py` from generation to release;
+   - load the file through that release's `curated_paid()` / `curated_pool()`;
+   - print every alias with its resolved model.
+
+   It fails when a file does not load. It makes no provider calls, and it runs alongside
+   `invoke downstream`.
+2. Refresh prompts (`paid-catalog-refresh-prompt.md`, `freetier-refresh-prompt.md`):
+   - every live generation is updated in one pass;
+   - when to write an advance notice and when to write a notice-only line;
+   - retiring a generation (rule 3);
+   - run `invoke catalog-compat` before pushing.
+
+Gate: `invoke pre`, `invoke test`, `invoke catalog-compat`, `invoke downstream`.
+
+## Tests
+
+- `curated.py`: a notice-only row is kept, and a row with both a model and `upgrade`
+  carries the text. The doctests are updated.
+- Alias resolution, on the fixtures `test_direct_declaration.py` uses:
+  - notice-only → `UpgradeRequiredError` with the text, and also when the alias was served
+    before;
+  - model plus `upgrade` → resolves, with one warning record per resolution;
+  - a file-level notice → a warning on the paid read and on the pool read.
+- `except UnknownModelError` catches `UpgradeRequiredError`.
+- `test_preset_generations.py`: the new generation's file name, the wheel copy, and the key
+  guard extended so that each older generation holds only its readers' keys.
+- `invoke catalog-compat` against a temporary generation file that does not load: the task
+  fails and names the file.
+
+## What moves into the specs
+
+- `mission.md`, requirements: "An installed release keeps running on current models without
+  upgrading for as long as the curated files can serve it in a form it understands. When
+  they cannot, a call that depends on it says to upgrade, instead of failing with a
+  provider's error."
+- `rules/model-list.md`, "Preset distribution": the two levels of notice, and retiring a
+  generation.
+- `rules/direct-by-name.md`: an alias whose line says upgrade raises `UpgradeRequiredError`
+  and does not fall back to the model served before.
+- `decisions.md`: extend `a-curated-file-per-reader-generation` with one sentence. Where no
+  model works under a generation, its file says so, in words its reader passes to the caller,
+  so the only forced upgrade is one the curation could not avoid.
+
+## Not in this plan
+
+- Notices for a change a host has to make that is not an upgrade, such as a model that
+  refuses a parameter value the previous one took. This is a provider's 400 today.
+- Notices for generation-1 readers, or for generation-2 paid-catalog readers. They cannot
+  be taught after the fact.

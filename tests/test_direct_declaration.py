@@ -709,8 +709,12 @@ async def test_the_shipped_openai_aliases_resolve_with_what_their_tool_calls_nee
     aliases = ["gpt", "gpt-mini", "gpt-fast"]
     secrets = DictSecrets({"OPENAI_API_KEY": "sk-openai"})
     async with _broker(tmp_path, direct=aliases, sync=None, secrets=secrets) as broker:
-        for alias in aliases:
-            assert (await _resolved(broker, alias)).tool_params == {"reasoning_effort": "none"}
+        resolved = {alias: await _resolved(broker, alias) for alias in aliases}
+    assert {alias: (cfg.api, cfg.tool_params) for alias, cfg in resolved.items()} == {
+        "gpt": ("responses", {}),
+        "gpt-mini": ("responses", {}),
+        "gpt-fast": ("responses", {}),
+    }
 
 
 async def test_a_curated_provider_declares_a_model_the_catalog_does_not_carry(tmp_path, served):
@@ -718,7 +722,7 @@ async def test_a_curated_provider_declares_a_model_the_catalog_does_not_carry(tm
     broker, build a declaration for a model it never listed, and reach it by name."""
     home = tmp_path / "home"
     (home / "presets").mkdir(parents=True)
-    (home / "presets" / "paid-catalog.toml").write_text(_CATALOG, encoding="utf-8")
+    (home / "presets" / "paid-catalog.gen2.toml").write_text(_CATALOG, encoding="utf-8")
 
     provider = curated_providers(home=home)[0]
     declared = provider.declare("claude-unreleased-9")

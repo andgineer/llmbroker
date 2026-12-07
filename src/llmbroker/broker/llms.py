@@ -235,6 +235,7 @@ class AsyncLLMs:
             api_key=key,
             client=self._http(),
             tool_params=cfg.tool_params,
+            api=cfg.api,
         )
 
     async def resolve_direct(

@@ -1,8 +1,7 @@
-"""OpenAI-compatible chat primitives. Request building, response parsing and retry
-parsing live here once; the resolved key is passed in, never read off the config."""
+"""The call primitives every wire shares: posting, SSE reading, error mapping and retry
+parsing. The resolved key is passed in, never read off the config."""
 
 import json
-import math
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -18,12 +17,11 @@ from llmbroker.exceptions import (
     RateLimitError,
 )
 from llmbroker.http_status import is_auth_failure, is_rate_limit
-from llmbroker.models import LLMConfig, Usage, check_request_params
+from llmbroker.models import LLMConfig, Usage
+from llmbroker.wire.protocol import Wire, wire_for
 
-_CHAT_PATH = "/chat/completions"
 HTTP_TIMEOUT = 60.0
 _BODY_SNIPPET = 300
-_MAX_INT64 = 2**63 - 1
 
 
 def retry_after_seconds(headers: Mapping[str, str], default_sec: int) -> int:
@@ -63,89 +61,6 @@ def provider_error(status: int, detail: str, headers: Mapping[str, str]) -> Prov
     return ProviderError(f"provider returned HTTP {status}", status=status, detail=detail)
 
 
-def build_chat_request(  # noqa: PLR0913
-    base_url: str,
-    model: str,
-    api_key: str,
-    messages: list[dict],
-    tools: list[dict] | None = None,
-    *,
-    stream: bool = False,
-    params: Mapping[str, object] | None = None,
-    tool_params: Mapping[str, object] | None = None,
-) -> tuple[str, dict[str, str], dict[str, Any]]:
-    """Return (url, headers, json_body) for an OpenAI-compatible chat completion.
-
-    ``tool_params`` (what the model needs with tools) land only when ``tools`` do, and the
-    caller's own ``params`` land last; a key this builder owns is refused in either.
-
-    >>> url, headers, body = build_chat_request("https://x/v1", "m", "k", [], stream=True)
-    >>> url
-    'https://x/v1/chat/completions'
-    >>> body["stream"], body["stream_options"]
-    (True, {'include_usage': True})
-    >>> build_chat_request("https://x/v1", "m", "k", [], params={"model": "other"})
-    Traceback (most recent call last):
-    ValueError: request parameter 'model' is built by llmbroker and cannot be passed
-    """
-    body: dict[str, Any] = {"model": model, "messages": messages}
-    if tools:
-        body["tools"] = tools
-        body["tool_choice"] = "auto"
-    if stream:
-        body["stream"] = True
-        body["stream_options"] = {"include_usage": True}
-    check_request_params(tool_params or {})
-    check_request_params(params or {})
-    if tools:
-        body.update(tool_params or {})
-    body.update(params or {})
-    return (
-        f"{base_url}{_CHAT_PATH}",
-        {"Authorization": f"Bearer {api_key}"},
-        body,
-    )
-
-
-def message_from_response(data: dict) -> dict:
-    """Extract the assistant message object from a chat-completion response body."""
-    return data["choices"][0]["message"]
-
-
-def _token_count(value: object) -> int | None:
-    """One reported token count, or ``None`` when it is not one the journal can
-    store: a non-number, a fraction, or a magnitude past a 64-bit column — keeping
-    that last one loses the whole row on insert (``1e400`` decodes to ``inf``).
-
-    >>> _token_count(7), _token_count("12"), _token_count(float("inf")), _token_count(10**30)
-    (7, None, None, None)
-    """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    if isinstance(value, float) and (not math.isfinite(value) or value != int(value)):
-        return None
-    return int(value) if -_MAX_INT64 - 1 <= value <= _MAX_INT64 else None
-
-
-def parse_usage(data: dict) -> Usage | None:
-    """Extract token counts from a chat-completion response body, if present."""
-    raw = data.get("usage")
-    if not isinstance(raw, dict):
-        return None
-    known = {"prompt_tokens", "completion_tokens", "total_tokens"}
-    extra = {
-        k: count
-        for k, v in raw.items()
-        if k not in known and (count := _token_count(v)) is not None
-    }
-    return Usage(
-        prompt_tokens=_token_count(raw.get("prompt_tokens")),
-        completion_tokens=_token_count(raw.get("completion_tokens")),
-        total_tokens=_token_count(raw.get("total_tokens")),
-        extra=extra or None,
-    )
-
-
 def make_client(timeout: float = HTTP_TIMEOUT) -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=timeout)
 
@@ -164,7 +79,7 @@ async def _resolve_client(
 
 def _invalid_body(model: str, snippet: str) -> InvalidProviderResponseError:
     return InvalidProviderResponseError(
-        f"{model}: HTTP 200 body is not an OpenAI-compatible chat completion",
+        f"{model}: HTTP 200 body is not a completion its wire can parse",
         model=model,
         detail=snippet[:_BODY_SNIPPET],
     )
@@ -172,7 +87,7 @@ def _invalid_body(model: str, snippet: str) -> InvalidProviderResponseError:
 
 def _invalid_stream(model: str, detail: str) -> InvalidProviderResponseError:
     return InvalidProviderResponseError(
-        f"{model}: HTTP 200 body is not an OpenAI-compatible SSE stream",
+        f"{model}: HTTP 200 body is not an SSE stream its wire can parse",
         model=model,
         detail=detail[:_BODY_SNIPPET],
     )
@@ -187,7 +102,7 @@ def empty_answer_error(model: str, detail: str) -> InvalidProviderResponseError:
     type an unusable body raises, because the disposal is the same: fail over, or
     raise where there is nothing to fail over to."""
     return InvalidProviderResponseError(
-        f"{model}: HTTP 200 chat completion carried no text and no tool calls",
+        f"{model}: HTTP 200 completion carried no text and no tool calls",
         model=model,
         detail=detail[:_BODY_SNIPPET],
     )
@@ -198,21 +113,6 @@ def empty_answer_error(model: str, detail: str) -> InvalidProviderResponseError:
 NORMAL_FINISHES = frozenset(
     {"stop", "tool_calls", "function_call", "length", "model_context_window_exceeded"},
 )
-
-
-def finish_reason(data: dict) -> str | None:
-    """The stop reason a completion body or a stream chunk reports, ``None`` when it has none.
-
-    >>> finish_reason({"choices": [{"delta": {}, "finish_reason": "length"}]})
-    'length'
-    >>> finish_reason({"choices": [], "usage": {}}), finish_reason({"choices": [{}]})
-    (None, None)
-    """
-    choices = data.get("choices") or []
-    if not choices:
-        return None
-    reason = choices[0].get("finish_reason")
-    return reason if isinstance(reason, str) and reason else None
 
 
 def unfinished_answer_error(model: str, reason: str | None) -> InvalidProviderResponseError | None:
@@ -237,16 +137,13 @@ def unfinished_answer_error(model: str, reason: str | None) -> InvalidProviderRe
 def _parse_completion(
     data: Any,
     model: str,
+    wire: Wire,
 ) -> tuple[str, list[dict] | None, Usage | None, str | None]:
-    """Pull (content, tool_calls, usage, finish reason) out of a decoded chat-completion
-    body. The caught set is deliberately broad: an escape here reaches the caller raw and
-    skips failover."""
+    """Pull (content, tool_calls, usage, finish reason) out of a decoded completion body.
+    The caught set is deliberately broad: an escape here reaches the caller raw and skips
+    failover."""
     try:
-        message = message_from_response(data)
-        content = str(message.get("content") or "")
-        tool_calls = parse_tool_calls(message)
-        usage = parse_usage(data)
-        reason = finish_reason(data)
+        content, tool_calls, usage, reason = wire.parse_completion(data)
     except (ArithmeticError, AttributeError, KeyError, IndexError, TypeError, ValueError) as exc:
         raise _invalid_body(model, str(data)) from exc
     if not content and not tool_calls:
@@ -264,11 +161,12 @@ def _decoded_body(resp: httpx.Response, model: str) -> Any:
 def completion_from_response(
     resp: httpx.Response,
     model: str,
+    wire: Wire,
 ) -> tuple[str, list[dict] | None, Usage | None]:
-    """Decode a successful chat-completion response and pull its parts out. Anything
-    the schema does not admit raises ``InvalidProviderResponseError``, so no caller of
-    a 200 sees a raw decoding error."""
-    content, tool_calls, usage, _ = _parse_completion(_decoded_body(resp, model), model)
+    """Decode a successful completion response and pull its parts out. Anything the
+    schema does not admit raises ``InvalidProviderResponseError``, so no caller of a 200
+    sees a raw decoding error."""
+    content, tool_calls, usage, _ = _parse_completion(_decoded_body(resp, model), model, wire)
     return content, tool_calls, usage
 
 
@@ -285,7 +183,8 @@ async def call_provider(  # noqa: PLR0913
     """POST a pooled completion and return (content, tool_calls, usage); an abnormal stop
     raises like a malformed body. A passed ``client`` is reused and never closed here;
     ``timeout`` bounds this one request, overriding the client's own."""
-    url, headers, body = build_chat_request(
+    wire = wire_for(config.api)
+    url, headers, body = wire.build_request(
         config.base_url,
         config.model,
         api_key,
@@ -303,18 +202,11 @@ async def call_provider(  # noqa: PLR0913
     content, tool_calls, usage, reason = _parse_completion(
         _decoded_body(resp, config.name),
         config.name,
+        wire,
     )
     if (unfinished := unfinished_answer_error(config.name, reason)) is not None:
         raise unfinished
     return content, tool_calls, usage
-
-
-def parse_tool_calls(message: dict) -> list[dict] | None:
-    """Extract the raw ``tool_calls`` list from an assistant message, verbatim."""
-    tool_calls = message.get("tool_calls")
-    if not tool_calls:
-        return None
-    return tool_calls
 
 
 _SSE_DATA_PREFIX = "data:"
@@ -355,7 +247,7 @@ def _no_chat_chunks(resp: httpx.Response, model: str) -> InvalidProviderResponse
 
 
 async def aiter_sse_chunks(response: httpx.Response) -> AsyncIterator[dict]:
-    """Yield decoded JSON objects from an OpenAI-compatible SSE stream body;
+    """Yield decoded JSON objects from an SSE stream body;
     ``data: [DONE]`` ends it."""
     async for raw in response.aiter_lines():
         payload = _sse_payload(raw)
@@ -375,46 +267,36 @@ def iter_sse_chunks(response: httpx.Response) -> Iterator[dict]:
             yield chunk
 
 
-async def aiter_chat_chunks(resp: httpx.Response, model: str) -> AsyncIterator[dict]:
-    """Yield the decoded chunks of a chat-completion SSE body. ``choices`` is what
-    makes a chunk one, so a body decoding none raises on exhaustion; an answer with no
-    delta is a separate verdict its consumer reaches, not a body that is not a stream."""
+async def aiter_chat_chunks(resp: httpx.Response, model: str, wire: Wire) -> AsyncIterator[dict]:
+    """Yield the decoded objects of a streamed body. A body decoding no chunk of its wire
+    raises on exhaustion; an answer with no delta is a separate verdict its consumer
+    reaches, not a body that is not a stream."""
     completions = 0
     async for chunk in aiter_sse_chunks(resp):
-        completions += "choices" in chunk
+        completions += wire.is_chunk(chunk)
         yield chunk
     if not completions:
         raise _no_chat_chunks(resp, model)
 
 
-def iter_chat_chunks(resp: httpx.Response, model: str) -> Iterator[dict]:
+def iter_chat_chunks(resp: httpx.Response, model: str, wire: Wire) -> Iterator[dict]:
     """The synchronous twin of ``aiter_chat_chunks``."""
     completions = 0
     for chunk in iter_sse_chunks(resp):
-        completions += "choices" in chunk
+        completions += wire.is_chunk(chunk)
         yield chunk
     if not completions:
         raise _no_chat_chunks(resp, model)
 
 
-def _stream_delta(chunk: dict) -> str:
-    """Text delta carried by one OpenAI-compatible stream chunk (``""`` when none).
-
-    >>> _stream_delta({"choices": [{"delta": {"content": "Hi"}}]})
-    'Hi'
-    >>> _stream_delta({"choices": [], "usage": {"total_tokens": 3}})
-    ''
-    """
-    choices = chunk.get("choices") or []
-    if not choices:
-        return ""
-    return str(choices[0].get("delta", {}).get("content") or "")
-
-
-def parse_stream_chunk(chunk: dict, model: str) -> tuple[str, Usage | None, str | None]:
+def parse_stream_chunk(
+    chunk: dict,
+    model: str,
+    wire: Wire,
+) -> tuple[str, Usage | None, str | None]:
     """Pull (delta, usage, finish reason) out of one stream chunk. The caught set is
     deliberately broad: an escape here reaches the caller raw and skips failover."""
     try:
-        return _stream_delta(chunk), parse_usage(chunk), finish_reason(chunk)
+        return wire.parse_stream_chunk(chunk)
     except (ArithmeticError, AttributeError, KeyError, IndexError, TypeError, ValueError) as exc:
         raise _invalid_stream(model, str(chunk)) from exc

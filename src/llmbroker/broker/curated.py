@@ -11,20 +11,21 @@ from pathlib import Path
 
 from llmbroker.broker.presets import PAID_CATALOG, POOL_PRESET, PresetSource
 from llmbroker.home import home_dir_for_read
-from llmbroker.models import LLMConfig, ModelList, check_request_params
+from llmbroker.models import DEFAULT_API, LLMConfig, ModelList, check_api, check_request_params
 from llmbroker.standalone.registry import parse_model_list
 
 
 @dataclass(frozen=True, slots=True)
 class CuratedProvider:
-    """One paid provider of the curated catalog: where its endpoint is and which key
-    reference pays for it."""
+    """One paid provider of the curated catalog: where its endpoint is, which key
+    reference pays for it, and which API its models are called through."""
 
     id: str
     base_url: str
     api_key_ref: str
     key_help: str = ""
     label: str = ""
+    api: str = DEFAULT_API
 
     def declare(self, model: str) -> LLMConfig:
         """A declaration for any model id this provider serves, curated or not — the
@@ -35,6 +36,7 @@ class CuratedProvider:
             base_url=self.base_url,
             model=model,
             api_key_ref=self.api_key_ref,
+            api=self.api,
         )
 
 
@@ -64,16 +66,26 @@ class CuratedModel:
             api_key_ref=self.provider.api_key_ref,
             alias=self.alias,
             tool_params=self.tool_params,
+            api=self.provider.api,
         )
 
 
 def _provider_from(entry: dict) -> CuratedProvider:
+    provider_id = str(entry.get("id") or "")
+    api = entry.get("api", DEFAULT_API)
+    try:
+        check_api(api)
+    except ValueError as exc:
+        raise ValueError(
+            f"paid catalog is invalid — api of provider '{provider_id}': {exc}",
+        ) from exc
     return CuratedProvider(
-        id=str(entry.get("id") or ""),
+        id=provider_id,
         base_url=str(entry.get("base_url") or ""),
         api_key_ref=str(entry.get("api_key_ref") or ""),
         key_help=str(entry.get("key_help") or ""),
         label=str(entry.get("label") or ""),
+        api=str(api),
     )
 
 
@@ -101,7 +113,7 @@ def providers_from(catalog: dict) -> tuple[CuratedProvider, ...]:
 def models_from(catalog: dict) -> tuple[CuratedModel, ...]:
     """Every model row of the parsed paid catalog, in file order. A row with no model
     id is not one; a provider missing a field yields its rows with that field empty.
-    Raises on a row whose ``tool_params`` no request could carry."""
+    Raises on a row whose ``tool_params`` no request could carry, or an unknown ``api``."""
     models: list[CuratedModel] = []
     for entry in catalog.get("provider", []):
         if not isinstance(entry, dict):

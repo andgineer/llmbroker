@@ -4,6 +4,12 @@ Standalone runbook. Hand this whole file to an LLM agent with repo access and
 web access, or follow it by hand. It regenerates `src/llmbroker/presets/freetier.toml` —
 llmbroker's curated free-tier LLM pool — from current public sources.
 
+This file is generation 1, read by every installed release, which ignores keys it
+does not know. An `[[llms]]` row carries only `name`, `base_url`, `model`,
+`api_key_ref`, `parallel` and `weight` (`tests/test_preset_generations.py` enforces
+it); a change an older release would misread needs a new generation's file, which is
+a code change, not a refresh.
+
 Background reading before you start (do not skip):
 
 - [`../../../specs/reference/freetier-providers.md`](../../../specs/reference/freetier-providers.md) —
@@ -117,7 +123,7 @@ For each candidate provider/model, using the taxonomies fixed in
   a deliberate decision (genuinely different quota pools, or an aggregator's
   genuinely different upstreams), never as leftovers from a half-finished
   refresh. State which of the two it is in the diff summary.
-- **A model `src/llmbroker/presets/paid-catalog.toml` lists does not belong in this pool.**
+- **A model either generation of the paid catalog (`paid-catalog.toml`, `paid-catalog.gen2.toml`) lists does not belong in this pool.**
   Pool entries here are named `<provider id>-<model id>`, and a model declared
   from the catalog resolves to a machine-formed name of exactly that shape, so a
   model held by both files collides and a provision refuses it. If the
@@ -143,7 +149,7 @@ For each candidate provider/model, using the taxonomies fixed in
 - Confirm every `[[llms]]` row carries a `weight` within `[0, 1]`. The parser
   refuses a malformed one, but it accepts a missing one as `0.0` — so this is a
   check to run, not one to rely on the loader for.
-- Cross-check `src/llmbroker/presets/paid-catalog.toml`: no `[[llms]]` `name` may equal a
+- Cross-check both paid catalog generations in `src/llmbroker/presets/`: no `[[llms]]` `name` may equal a
   `<provider id>-<model id>` pair from the catalog.
 - `invoke pre` and `python -m pytest` are green.
 - Present a diff summary — added / removed / changed models, and the

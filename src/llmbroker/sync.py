@@ -334,6 +334,7 @@ class LLMs:
             model=cfg.model,
             api_key=key,
             tool_params=cfg.tool_params,
+            api=cfg.api,
         )
 
     def get(self, name: str) -> LLM:
