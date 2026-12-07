@@ -14,15 +14,15 @@
 | src/llmbroker/broker/aliases.py           |       94 |        2 |     98% |    49, 67 |
 | src/llmbroker/broker/broker.py            |      257 |        8 |     97% |78, 257, 303-305, 321, 342, 393 |
 | src/llmbroker/broker/catalog.py           |      241 |        5 |     98% |57, 67, 105, 317, 355 |
-| src/llmbroker/broker/curated.py           |       57 |        0 |    100% |           |
+| src/llmbroker/broker/curated.py           |       64 |        0 |    100% |           |
 | src/llmbroker/broker/keyring.py           |       73 |        1 |     99% |        16 |
 | src/llmbroker/broker/learning.py          |       67 |        0 |    100% |           |
 | src/llmbroker/broker/llms.py              |      106 |        0 |    100% |           |
 | src/llmbroker/broker/merge.py             |       65 |        0 |    100% |           |
-| src/llmbroker/broker/model\_list\_file.py |       58 |        1 |     98% |        37 |
+| src/llmbroker/broker/model\_list\_file.py |       60 |        1 |     98% |        37 |
 | src/llmbroker/broker/pool.py              |      205 |        0 |    100% |           |
 | src/llmbroker/broker/pool\_view.py        |       25 |        0 |    100% |           |
-| src/llmbroker/broker/presets.py           |      108 |        2 |     98% |   193-194 |
+| src/llmbroker/broker/presets.py           |      112 |        2 |     98% |   210-211 |
 | src/llmbroker/broker/refresher.py         |      160 |        1 |     99% |       109 |
 | src/llmbroker/broker/report.py            |       25 |        0 |    100% |           |
 | src/llmbroker/broker/result.py            |      138 |        3 |     98% |187, 203, 205 |
@@ -32,17 +32,17 @@
 | src/llmbroker/broker/stamps.py            |       35 |        3 |     91% | 42, 56-57 |
 | src/llmbroker/broker/stats.py             |       15 |        0 |    100% |           |
 | src/llmbroker/broker/stream\_owner.py     |      403 |       11 |     97% |81, 83, 92, 113, 336, 352, 489, 498, 500, 533, 553 |
-| src/llmbroker/broker/streaming.py         |      248 |       14 |     94% |198-199, 276-286, 332-333 |
+| src/llmbroker/broker/streaming.py         |      250 |       14 |     94% |198-199, 279-289, 335-336 |
 | src/llmbroker/broker/verdict.py           |       37 |        0 |    100% |           |
-| src/llmbroker/chat.py                     |      184 |        5 |     97% |43, 161-162, 345-346 |
+| src/llmbroker/chat.py                     |      134 |        5 |     96% |41, 76-77, 237-238 |
 | src/llmbroker/cli.py                      |       75 |        0 |    100% |           |
-| src/llmbroker/direct.py                   |      115 |        4 |     97% |84, 151, 155-156 |
+| src/llmbroker/direct.py                   |      118 |        4 |     97% |86, 153, 157-158 |
 | src/llmbroker/exceptions.py               |       50 |        0 |    100% |           |
 | src/llmbroker/home.py                     |       60 |        7 |     88% |24-25, 28-29, 31, 41-42 |
 | src/llmbroker/http\_status.py             |       15 |        0 |    100% |           |
 | src/llmbroker/integrations/alembic.py     |        2 |        0 |    100% |           |
 | src/llmbroker/journal\_policy.py          |       18 |        0 |    100% |           |
-| src/llmbroker/models.py                   |      192 |        0 |    100% |           |
+| src/llmbroker/models.py                   |      210 |        0 |    100% |           |
 | src/llmbroker/mongodb/driver.py           |       89 |        4 |     96% |22, 64, 183-184 |
 | src/llmbroker/mongodb/registry.py         |        6 |        0 |    100% |           |
 | src/llmbroker/mongodb/secrets.py          |        6 |        0 |    100% |           |
@@ -60,14 +60,18 @@
 | src/llmbroker/sqlite/registry.py          |        6 |        0 |    100% |           |
 | src/llmbroker/sqlite/secrets.py           |        6 |        0 |    100% |           |
 | src/llmbroker/sqlite/store.py             |        8 |        0 |    100% |           |
-| src/llmbroker/standalone/registry.py      |       72 |        0 |    100% |           |
+| src/llmbroker/standalone/registry.py      |       80 |        0 |    100% |           |
 | src/llmbroker/standalone/secrets.py       |       74 |        4 |     95% |29, 106, 113, 118 |
 | src/llmbroker/standalone/store.py         |      149 |        5 |     97% |157, 180-181, 213-214 |
 | src/llmbroker/sync.py                     |      216 |        2 |     99% |  151, 200 |
 | src/llmbroker/tool\_loop.py               |       48 |        1 |     98% |        33 |
 | src/llmbroker/util/atomic.py              |       17 |        3 |     82% |     29-31 |
 | src/llmbroker/vault/secrets.py            |       29 |        3 |     90% | 26, 62-63 |
-| **TOTAL**                                 | **4925** |  **127** | **97%** |           |
+| src/llmbroker/wire/chat\_completions.py   |       52 |        0 |    100% |           |
+| src/llmbroker/wire/protocol.py            |       10 |        0 |    100% |           |
+| src/llmbroker/wire/responses.py           |      140 |        3 |     98% |43, 53, 104 |
+| src/llmbroker/wire/usage.py               |       15 |        0 |    100% |           |
+| **TOTAL**                                 | **5136** |  **130** | **97%** |           |
 
 
 ## Setup coverage badge
