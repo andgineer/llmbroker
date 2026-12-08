@@ -4,7 +4,7 @@
 
 | # | plan | readiness | what it is |
 |---|---|---|---|
-| 1 | [`provider-apis.md`](provider-apis.md) | source-bound on `135242965` plus the uncommitted 2026-12-07 preset refresh; ships in one release with that refresh | each provider is called through its own API: one wire module per API behind the same caller shape, so `gpt` and `gpt-mini` take tools on OpenAI's newest models |
+| 1 | [`provider-apis.md`](provider-apis.md) | released in v1.12.0; only host upgrades left | upgrade echo-words and lexiflux to the release that calls OpenAI through Responses: move `gpt` off effort `none`, and teach their test fakes `/responses` |
 | 2 | [`catalog-generations.md`](catalog-generations.md) | source-bound on the provider-apis working tree; implement after provider-apis ships | the curated files keep an installed release on current models per generation, but cannot tell it when nothing works any more; an `upgrade` notice per alias or file, raised as `UpgradeRequiredError`, plus a check that each generation still loads under its readers |
 | 3 | [`release-pipeline.md`](release-pipeline.md) | source-bound on `095c469ff`; CI workflows only, independent of the rest | the `github-pages` concurrency group cancels CI, and the publish gate then skips the release — v1.10.2 and v1.10.4 never reached PyPI |
 | 4 | [`host-gaps.md`](host-gaps.md) | source-bound on `7daec8c3c`; three independent items | what a host built around the library: a caller's budget that the pass after a key re-read overruns, a key re-read the synchronous broker does not pass through, and default secrets that cannot list the names they hold |
@@ -12,11 +12,9 @@
 | 6 | [`architecture-simplification.md`](architecture-simplification.md) | source-bound on `67659c350`; revalidate against the working tree first | consolidate stream ownership and attempt settlement, remove duplicate rebuilds, acknowledge journal writes, simplify deadlines and backend rating storage; retain the alternative-answer contract |
 | 7 | [`caller-visibility.md`](caller-visibility.md) | functional; concretize after row 5 | what a caller can see of a call it made: usage from a streamed direct call, journal rows for direct calls, and latency plus the learned latency bound in what the broker reports |
 
-Provider APIs comes first because the preset refresh waiting in the working tree points
-`gpt` and `gpt-mini` at models that take tools only through OpenAI's own API; releasing the
-refresh without it would ship two aliases that fail on tools. It touches the request builder
-and the stream parser the refactor also rewrites, so the refactor's revalidation reads its
-handover.
+Provider APIs stays first only for its host handout: echo-words and lexiflux break on
+upgrade until `gpt` leaves effort `none`. The refactor's revalidation reads the
+request builder and stream parser as they now are in `wire/`.
 
 Catalog generations comes next because every release shipped without it is one more release
 the curated files can never notify: the sooner a release carries the notice reader, the
