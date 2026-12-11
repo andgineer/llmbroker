@@ -1,0 +1,1 @@
+WARNING  llmbroker.registry:models.py:122 entry g: ignoring api 'soap' — using 'chat'
