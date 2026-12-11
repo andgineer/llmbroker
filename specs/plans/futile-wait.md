@@ -3,11 +3,8 @@
 **Status: source-bound on `7daec8c3c`.** One batch: one check in slot acquisition, its
 tests, one spec paragraph, one `decisions.md` entry, two doc passages.
 
-**Queue position:** third, after [`host-gaps.md`](host-gaps.md) and before
-[`architecture-simplification.md`](architecture-simplification.md). Host gaps item 1 bounds
-the pass that follows a key re-read by the caller's own deadline; this plan makes that pass
-reachable at the start of a budget instead of at its end, so it is implemented on top of
-that handover. The refactor rewrites deadlines, so its revalidation reads this handover.
+**Dependency:** [Host gaps item 1](host-gaps.md) bounds the retry after a key re-read.
+An early exit from the wait can trigger that retry while the original call still has time left.
 
 ## The defect
 

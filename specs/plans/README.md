@@ -2,55 +2,33 @@
 
 ## Queue
 
-| # | plan | readiness | what it is |
+| # | Plan | Readiness | Outcome |
 |---|---|---|---|
-| 1 | [`provider-apis.md`](provider-apis.md) | released in v1.12.0; only host upgrades left | upgrade echo-words and lexiflux to the release that calls OpenAI through Responses: move `gpt` off effort `none`, and teach their test fakes `/responses` |
-| 2 | [`catalog-generations.md`](catalog-generations.md) | source-bound on the provider-apis working tree; implement after provider-apis ships | the curated files keep an installed release on current models per generation, but cannot tell it when nothing works any more; an `upgrade` notice per alias or file, raised as `UpgradeRequiredError`, plus a check that each generation still loads under its readers |
-| 3 | [`release-pipeline.md`](release-pipeline.md) | source-bound on `095c469ff`; CI workflows only, independent of the rest | the `github-pages` concurrency group cancels CI, and the publish gate then skips the release — v1.10.2 and v1.10.4 never reached PyPI |
-| 4 | [`host-gaps.md`](host-gaps.md) | source-bound on `7daec8c3c`; three independent items | what a host built around the library: a caller's budget that the pass after a key re-read overruns, a key re-read the synchronous broker does not pass through, and default secrets that cannot list the names they hold |
-| 5 | [`futile-wait.md`](futile-wait.md) | source-bound on `7daec8c3c`; implement on top of row 4's handover | a call whose `wait` ends before any cooling model returns is held for the whole budget and then given the error that was known at the start; it ends at once instead |
-| 6 | [`architecture-simplification.md`](architecture-simplification.md) | source-bound on `67659c350`; revalidate against the working tree first | consolidate stream ownership and attempt settlement, remove duplicate rebuilds, acknowledge journal writes, simplify deadlines and backend rating storage; retain the alternative-answer contract |
-| 7 | [`caller-visibility.md`](caller-visibility.md) | functional; concretize after row 5 | what a caller can see of a call it made: usage from a streamed direct call, journal rows for direct calls, and latency plus the learned latency bound in what the broker reports |
+| 1 | [Release pipeline](release-pipeline.md) | Source-bound | A Pages deployment cannot cancel the tests that gate a package release. |
+| 2 | [Host gaps](host-gaps.md) | Source-bound | Bound a retry after a key refresh, expose synchronous rebuild, and list default secret names. Each item can ship separately. |
+| 3 | [Futile wait](futile-wait.md) | Source-bound after host gaps item 1 | Return control when every eligible model is cooling beyond the caller's deadline. |
+| 4 | [Rating after a failed write](rating-acknowledgement.md) | Source-bound | Deliver the answer and refuse a rating if its call record was never acknowledged. |
+| 5 | [Catalog generations](catalog-generations.md) | Source-bound | Tell an installed reader when it must upgrade and verify the catalog against released readers. |
+| 6 | [One rebuild per refresh](refresh-rebuild.md) | Source-bound | Avoid reading the installation twice after a successful background sync. |
+| 7 | [Caller visibility](caller-visibility.md) | Functional | Expose provider usage on direct streams and the current routing latency bound. Each can ship separately. |
+| 8 | [Direct-call journal](direct-call-journal.md) | Functional | Let a host inspect named-model calls through its broker's journal. |
 
-Provider APIs stays first only for its host handout: echo-words and lexiflux break on
-upgrade until `gpt` leaves effort `none`. The refactor's revalidation reads the
-request builder and stream parser as they now are in `wire/`.
+The order is priority. The only dependency between rows is the retry deadline in host gaps
+item 1 before futile wait. No rows need a joint release. For a functional item, settle its
+public contract and tests before handing it to an implementer.
 
-Catalog generations comes next because every release shipped without it is one more release
-the curated files can never notify: the sooner a release carries the notice reader, the
-fewer installs are left that cannot be told to upgrade.
-
-Host gaps comes before the refactor because each of its items is a workaround standing in a
-host today, each is small enough to review on its own, and none changes stored data. Its
-one edit on the refactor's ground is the deadline the pass after a re-read runs under.
-
-Futile wait follows host gaps because the early exit it adds leads straight into the pass
-after a re-read, which is only bounded by the caller's deadline once host gaps item 1 is in.
-It comes before the refactor for the same reason host gaps does: it is one check, visible
-to every host with a fallback, and it changes no stored data.
-
-Architecture simplification was bound before several changes landed on its ground: tools and
-tool parameters on direct calls, a broker whose context provisions nothing while `direct()`
-ticks the refresh clock, per-handle resolution of declared models, the reason a stream
-reports when no model can serve it, and a synchronous stream facade that drives the async
-handle. They reshape the refresher, the direct clients, the request builder, the handle it
-keeps public and the stream's error path it consolidates, so its binding is revalidated
-against the current source before any batch is handed off.
-
-Architecture simplification comes before caller visibility because it rewrites the three
-places caller visibility adds to — the stream handle, the journal's call rows and the journal
-read the aggregates derive from — so visibility is designed once, on settled contracts. A journaled direct call also needs a
-mark the stored row does not carry, and the refactor changes the stored row too; done in
-this order a database host resets its journal once. Its batches form one implementation
-and review unit; complete all of them before concretizing caller visibility. Provider APIs
-ships in one release with the preset refresh; no other plan requires a joint release.
+Provider APIs shipped and all three hosts have upgraded. The [host handout](../archive/provider-apis.md)
+and [original architecture proposal](../archive/architecture-simplification.md) are archived.
+Revisit stream ownership if a cancellation or cleanup defect needs it. Revisit database
+rating storage if a host measures a problem reading ratings. Charging reader pauses to a
+stream's budget would change the [existing deadline contract](../reference/decisions.md#a-budget-is-provider-time-not-wall-clock).
 
 ## Detail horizon
 
 The queue is ordered work, not a set of implementation briefs that may be handed to
 several executors at once. Only a **source-bound** row is executable. A **functional**
 row preserves the problem, boundary and evidence, but deliberately leaves names,
-signatures and test placement open until every earlier handover has landed.
+signatures and test placement open until the item is selected for implementation.
 
 Concretization is rolling:
 

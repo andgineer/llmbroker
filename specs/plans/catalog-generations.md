@@ -1,7 +1,6 @@
 # Plan — an installed release is told when only an upgrade helps
 
-**Status: source-bound on the provider-apis working tree.** Implement after provider-apis
-ships. That release already reads each curated file at a generation fixed in code
+**Status: source-bound on the released provider APIs.** Version 1.12 already reads each curated file at a generation fixed in code
 (`preset_file_name` in `broker/presets.py`; the paid catalog is at generation 2), and
 `decisions.md#a-curated-file-per-reader-generation` records why. This plan adds what a
 generation cannot do on its own.
@@ -34,7 +33,8 @@ it. Batch 3 of provider-apis did that by hand, in throwaway venvs.
    It covers the free-tier pool, whose entries are never named by a caller.
 2. **A generation's file is checked against its readers before it is pushed.**
 3. **A generation is retired only by notice.** Its file gets a file-level notice and keeps
-   its last working lines. It is deleted only when no line in it works any more.
+   its last working lines. When its last model stops working, keep the final notice at the published URL.
+   Deleting it would make a refresh fall back to the stale cache or bundled file.
 
 ## Work order
 
@@ -72,8 +72,8 @@ Gate: `invoke pre`, `invoke test`.
 1. `tasks.py`: `invoke catalog-compat`. For every generation file in `presets/`:
    - install the newest PyPI release that reads that generation into a throwaway venv,
      using a table in `tasks.py` from generation to release;
-   - load the file through that release's `curated_paid()` / `curated_pool()`;
-   - print every alias with its resolved model.
+   - stage the candidate file under its generation filename in a clean temporary home and load it through that release's `curated_paid()` / `curated_pool()`;
+   - check the expected aliases and targets (or notices) and report them; a silently skipped row must fail the check.
 
    It fails when a file does not load. It makes no provider calls, and it runs alongside
    `invoke downstream`.
@@ -89,6 +89,8 @@ Gate: `invoke pre`, `invoke test`, `invoke catalog-compat`, `invoke downstream`.
 
 - `curated.py`: a notice-only row is kept, and a row with both a model and `upgrade`
   carries the text. The doctests are updated.
+- A retired generation remains fetchable on a fresh install and replaces an old cached target
+  with the final notice on refresh.
 - Alias resolution, on the fixtures `test_direct_declaration.py` uses:
   - notice-only → `UpgradeRequiredError` with the text, and also when the alias was served
     before;

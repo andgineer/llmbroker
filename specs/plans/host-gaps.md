@@ -3,10 +3,7 @@
 **Status: source-bound on `7daec8c3c`.** Three independent items, each a workaround
 read in a host's source on 2026-11-12. One batch each; no item depends on another.
 
-**Queue position:** second, after [`release-pipeline.md`](release-pipeline.md) and before
-[`architecture-simplification.md`](architecture-simplification.md). Item 1 changes what
-`ask`/`chat` does after an expired budget, which that plan's "one divergence" paragraph
-measures — its revalidation re-measures the paragraph against this handover.
+Item 1 is the prerequisite for [futile wait](futile-wait.md). Items 2 and 3 can ship independently.
 
 ## 1. A caller's budget holds across the pass that follows a re-read
 
@@ -119,6 +116,7 @@ does not arise; `rules/selection.md` keeps its statement for a store that cannot
 `. ./activate.sh`, then `invoke pre` and `invoke test` after each item, and `invoke
 downstream` once at the end. No version bump, no commit.
 
-The handover names, per host, the workaround that can now be deleted: lexiflux's inline
-translation thread, `RebuildableBroker` and `server_refs()`; dinary's own env-file read in
-`chat_key_available()`. The runner edits no host.
+The handover names the workarounds the host can remove: Lexiflux's broker subclass and
+environment listing, and Dinary's own env-file read. The retry fix bounds provider work.
+Lexiflux's inline translation also caps the whole operation, including provisioning and
+journal settlement; keep its outer timeout if that wall-clock guarantee is required.
