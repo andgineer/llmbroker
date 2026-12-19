@@ -443,9 +443,11 @@ what this installation follows — its preset, or, where it follows none, the pa
 catalog alone, which merges nothing into the registry and therefore returns no
 report. An installation following neither has nothing to fetch and does not.
 
-**A check that just happened is remembered across process exits**, per (list,
-target), so a short-lived process does not pay a round trip per invocation and a
-rolling deploy does not fetch once per pod. The record only ever makes checks
+**A check that just happened is remembered across process exits**, per (list at
+the generation read, target), so a short-lived process does not pay a round trip
+per invocation and a rolling deploy does not fetch once per pod, while a check an
+older release made of its own file never delays the first one after an upgrade.
+The record only ever makes checks
 less frequent: it is not authoritative, a timestamp in the future counts as
 absent, and losing it costs one extra fetch. It is deliberately not shared
 across a cluster — N nodes cost N small GETs a day, unmeasurable against the
@@ -472,9 +474,12 @@ cache.
 
 ### Failure is never the caller's problem
 
-**The refresh is off the critical path, with one exception.** An empty registry
+**The refresh is off the critical path, with two exceptions.** An empty registry
 is filled before provisioning, blocking, because provisioning an empty registry
-raises and there is no alternative; a registry that already holds a list is
+raises and there is no alternative. So is a registry whose curated rows name no
+routing view beyond the default: an older release synced it, and a call on another
+view would find no model there. Where no copy of the current list can be read, the
+stored one serves. Any other registry that already holds a list is
 provisioned from it and refreshed afterwards, so the first call of a fresh
 process does not wait on the network.
 

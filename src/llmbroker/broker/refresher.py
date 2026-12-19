@@ -11,11 +11,11 @@ from pathlib import Path
 from llmbroker.broker.catalog import Catalog
 from llmbroker.broker.merge import SyncSource, load_sync_source, merge_model_list
 from llmbroker.broker.model_list_file import sync_model_list_file
-from llmbroker.broker.presets import PAID_CATALOG, PresetSource
+from llmbroker.broker.presets import PAID_CATALOG, POOL_PRESET, PresetSource, preset_file_name
 from llmbroker.broker.report import format_report
 from llmbroker.broker.stamps import stamp_age, write_stamp
 from llmbroker.exceptions import SyncRefusedError
-from llmbroker.models import LLMConfig, ModelList, SyncReport
+from llmbroker.models import DEFAULT_PRESETS, LLMConfig, ModelList, SyncReport
 from llmbroker.protocols.registry import KeyInfoProtocol, RegistryProtocol
 from llmbroker.protocols.store import DisabledMapProtocol, StoreProtocol
 from llmbroker.standalone.registry import Registry
@@ -66,8 +66,8 @@ class ModelListRefresher:
     # ------------------------------------------------------------------
 
     async def before_provision(self) -> None:
-        """Decide what the model list needs before the pool is provisioned: fill an empty
-        registry blocking, otherwise arm the clock and refresh off the request path.
+        """Decide what the model list needs before the pool is provisioned: fill an empty or
+        outdated registry blocking, otherwise arm the clock and refresh off the request path.
         An installation syncing nothing still arms it for the paid catalog."""
         if self._attempted:
             return
@@ -80,7 +80,8 @@ class ModelListRefresher:
             if self._follows_an_alias():
                 self._arm()
             return
-        if not await self._registry.load():
+        stored = await self._registry.load()
+        if not stored or self._is_outdated(stored):
             self._armed = True  # the start fill sets the first deadline itself
             self._filling = True
             try:
@@ -89,6 +90,14 @@ class ModelListRefresher:
                 self._filling = False
             return
         self._arm()
+
+    def _is_outdated(self, stored: Sequence[LLMConfig]) -> bool:
+        """Whether an older release synced this list: its rows name no routing view, so a
+        call on one would find nothing. A recent check of this generation settles it."""
+        if self._source != POOL_PRESET or self._recent_check_age(POOL_PRESET) is not None:
+            return False
+        curated = [c for c in stored if c.from_preset]
+        return bool(curated) and all(c.presets == DEFAULT_PRESETS for c in curated)
 
     def tick(self) -> None:
         """The clock as ``direct()`` reaches it: armed on first use where an alias is
@@ -122,10 +131,8 @@ class ModelListRefresher:
         if interval is None:
             return
         source = self._source if self._source is not None else PAID_CATALOG
-        age = stamp_age(self._home, self._stamp_key(source))
-        self._next_refresh = (
-            time.monotonic() + (interval - age) if age is not None and age < interval else 0.0
-        )
+        age = self._recent_check_age(source)
+        self._next_refresh = 0.0 if age is None else time.monotonic() + (interval - age)
 
     async def aclose(self) -> None:
         """Cancel a refresh in flight. The caller closes it before the ports: a
@@ -195,11 +202,17 @@ class ModelListRefresher:
     # The check record
     # ------------------------------------------------------------------
 
+    def _recent_check_age(self, source: str) -> float | None:
+        """Seconds since the last check, ``None`` when there is none within the interval."""
+        age = stamp_age(self._home, self._stamp_key(source))
+        if age is None or self._interval is None or age >= self._interval:
+            return None
+        return age
+
     def _stamp_key(self, source: str) -> str:
-        """What was checked, and for whom. Keyed by both because two projects on one
-        machine have two model lists to keep current, and one project's check must not
-        gate the other's."""
-        return f"{source} {self._target_identity()}"
+        """What was checked, and for whom. The file name carries the generation, so an older
+        release's check does not gate this one; the target keeps projects apart."""
+        return f"{preset_file_name(source)} {self._target_identity()}"
 
     def _target_identity(self) -> str:
         if isinstance(self._registry, Registry):

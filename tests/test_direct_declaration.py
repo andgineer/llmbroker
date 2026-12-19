@@ -660,7 +660,8 @@ async def test_a_missing_key_is_logged_once_with_its_help(tmp_path, served, capl
 async def test_a_registry_written_help_wins_over_the_catalogs(tmp_path, served):
     """A host that wrote its own `[keys]` hint meant it; ours is the fallback."""
     target = tmp_path / "llms.toml"
-    target.write_text(_PRESET + '[keys.ANTHROPIC_API_KEY]\nhelp = "ask ops for it"\n')
+    views = 'presets = ["balanced", "fast"]\n'
+    target.write_text(_PRESET + views + '[keys.ANTHROPIC_API_KEY]\nhelp = "ask ops for it"\n')
     async with _broker(tmp_path, direct=["opus"], secrets=DictSecrets({"GEMINI": "sk"})) as broker:
         snapshot = await broker.snapshot()
 

@@ -9,6 +9,7 @@ import json
 import logging
 import time
 import urllib.error
+from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -31,7 +32,12 @@ _GROWN = _PRESET + (
 )
 
 _OLD = LLMConfig(
-    name="old", base_url="https://x/v1", model="m", api_key_ref="GEMINI", from_preset=True
+    name="old",
+    base_url="https://x/v1",
+    model="m",
+    api_key_ref="GEMINI",
+    from_preset=True,
+    presets=("balanced", "fast"),
 )
 
 
@@ -441,6 +447,78 @@ async def test_a_broker_that_follows_nothing_never_fetches(tmp_path, never_fetch
         await broker.aclose()
 
 
+# ── A list an older release synced ───────────────────────────────────────────
+
+_VIEWS = _PRESET + 'presets = ["balanced", "fast"]\n'
+_UNMARKED = replace(_OLD, presets=("balanced",))
+
+
+async def _fast_models(broker: AsyncBroker) -> list[str]:
+    return list(await broker.for_preset("fast").snapshot())
+
+
+async def test_a_list_without_views_is_replaced_before_the_first_call(
+    tmp_path, fetches, llmbroker_home
+):
+    """The upgrade: the older release checked its own file moments ago."""
+    fetches.text = _VIEWS
+    db = await _seeded(tmp_path, configs=(_UNMARKED,))
+    _write_stamp(llmbroker_home, f"freetier {db}", time.time())
+    async with _broker(tmp_path) as broker:
+        assert await _fast_models(broker) == ["gemini"]
+        assert broker._refresher._task is None
+        assert fetches.names == ["freetier"]
+
+
+async def test_a_list_without_views_is_replaced_offline_from_the_bundled_copy(
+    tmp_path, bundled_presets
+):
+    await _seeded(tmp_path, configs=(_UNMARKED,))
+    async with _broker(tmp_path) as broker:
+        assert await _fast_models(broker)
+
+
+async def test_a_list_without_views_still_serves_when_nothing_newer_can_be_read(tmp_path, caplog):
+    await _seeded(tmp_path, configs=(_UNMARKED,))
+    with caplog.at_level(logging.WARNING, logger="llmbroker.broker"):
+        async with _broker(tmp_path) as broker:
+            assert await broker.count() == 1
+    assert any("sync start failed" in r.message for r in caplog.records)
+
+
+async def test_an_older_releases_check_does_not_gate_this_generation(
+    tmp_path, fetches, llmbroker_home
+):
+    db = await _seeded(tmp_path)
+    _write_stamp(llmbroker_home, f"freetier {db}", time.time())
+    broker = AsyncBroker(db, secrets=DictSecrets({"GEMINI": "sk"}), store=InMemoryStore())
+    try:
+        await broker.ensure_pool()
+        await _settle(broker)
+        assert len(fetches) == 1
+    finally:
+        await broker.aclose()
+
+
+async def test_the_hosts_own_rows_never_make_a_list_outdated(tmp_path, fetches):
+    """A host's row names no view by default, and it is not the sync's to replace."""
+    own = replace(_UNMARKED, name="own", from_preset=False)
+    await _seeded(tmp_path, configs=(own,))
+    broker = _broker(tmp_path)
+    try:
+        await broker.ensure_pool()
+        assert broker._refresher._task is not None
+        await _settle(broker)
+    finally:
+        await broker.aclose()
+
+
+async def test_a_list_without_views_is_left_alone_where_nothing_is_fetched(tmp_path, never_fetches):
+    await _seeded(tmp_path, configs=(_UNMARKED,))
+    async with _broker(tmp_path, sync_interval=None) as broker:
+        assert await broker.count() == 1
+
+
 # ── The stamp ────────────────────────────────────────────────────────────────
 
 
@@ -453,7 +531,7 @@ def _write_stamp(home, key: str, checked_at: float) -> None:
 
 
 def _key(db: str) -> str:
-    return f"freetier {db}"
+    return f"freetier.gen2.toml {db}"
 
 
 async def test_a_completed_check_is_recorded(tmp_path, fetches, llmbroker_home):
