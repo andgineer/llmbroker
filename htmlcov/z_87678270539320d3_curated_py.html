@@ -64,8 +64,8 @@
             <a id="indexLink" class="nav" href="index.html">&Hat; index</a> &nbsp; &nbsp;
             <a id="nextFileLink" class="nav" href="z_87678270539320d3_keyring_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
-            <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-11 10:39 +0000
+            <a class="nav" href="https://coverage.readthedocs.io/en/7.18.0">coverage.py v7.18.0</a>,
+            created at 2026-12-19 14:52 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -233,9 +233,9 @@
     <p class="run"><span class="n"><a id="t151" href="#t151">151</a></span><span class="t">    <span class="key">return</span> <span class="nam">models_from</span><span class="op">(</span><span class="nam">tomllib</span><span class="op">.</span><span class="nam">loads</span><span class="op">(</span><span class="nam">_catalog_text</span><span class="op">(</span><span class="nam">PAID_CATALOG</span><span class="op">,</span> <span class="nam">home</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t152" href="#t152">152</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t153" href="#t153">153</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t154" href="#t154">154</a></span><span class="t"><span class="key">def</span> <span class="nam">curated_pool</span><span class="op">(</span><span class="op">*</span><span class="op">,</span> <span class="nam">home</span><span class="op">:</span> <span class="nam">str</span> <span class="op">|</span> <span class="nam">Path</span> <span class="op">|</span> <span class="key">None</span> <span class="op">=</span> <span class="key">None</span><span class="op">)</span> <span class="op">-&gt;</span> <span class="nam">ModelList</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
-    <p class="pln"><span class="n"><a id="t155" href="#t155">155</a></span><span class="t">    <span class="str">&quot;&quot;&quot;The curated free model list, as a sync would read it.&quot;&quot;&quot;</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t156" href="#t156">156</a></span><span class="t">    <span class="key">return</span> <span class="nam">parse_model_list</span><span class="op">(</span><span class="nam">tomllib</span><span class="op">.</span><span class="nam">loads</span><span class="op">(</span><span class="nam">_catalog_text</span><span class="op">(</span><span class="nam">POOL_PRESET</span><span class="op">,</span> <span class="nam">home</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t154" href="#t154">154</a></span><span class="t"><span class="key">def</span> <span class="nam">curated_pool</span><span class="op">(</span><span class="op">*</span><span class="op">,</span> <span class="nam">home</span><span class="op">:</span> <span class="nam">str</span> <span class="op">|</span> <span class="nam">Path</span> <span class="op">|</span> <span class="key">None</span> <span class="op">=</span> <span class="key">None</span><span class="op">,</span> <span class="nam">preset</span><span class="op">:</span> <span class="nam">str</span> <span class="op">=</span> <span class="str">&quot;balanced&quot;</span><span class="op">)</span> <span class="op">-&gt;</span> <span class="nam">ModelList</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
+    <p class="pln"><span class="n"><a id="t155" href="#t155">155</a></span><span class="t">    <span class="str">&quot;&quot;&quot;The models and key help of a free routing view from the local catalog.&quot;&quot;&quot;</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t156" href="#t156">156</a></span><span class="t">    <span class="key">return</span> <span class="nam">parse_model_list</span><span class="op">(</span><span class="nam">tomllib</span><span class="op">.</span><span class="nam">loads</span><span class="op">(</span><span class="nam">_catalog_text</span><span class="op">(</span><span class="nam">POOL_PRESET</span><span class="op">,</span> <span class="nam">home</span><span class="op">)</span><span class="op">)</span><span class="op">)</span><span class="op">.</span><span class="nam">for_preset</span><span class="op">(</span><span class="nam">preset</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
 </main>
 <footer>
     <div class="content">
@@ -244,8 +244,8 @@
             <a class="nav" href="index.html">&Hat; index</a> &nbsp; &nbsp;
             <a class="nav" href="z_87678270539320d3_keyring_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
-            <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-11 10:39 +0000
+            <a class="nav" href="https://coverage.readthedocs.io/en/7.18.0">coverage.py v7.18.0</a>,
+            created at 2026-12-19 14:52 +0000
         </p>
     </div>
 </footer>
