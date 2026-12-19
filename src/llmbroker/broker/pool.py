@@ -72,6 +72,10 @@ class LLMPool:
     def configs(self) -> dict[str, LLMConfig]:
         return {name: slot.config for name, slot in self._slots.items()}
 
+    def members(self, preset: str) -> dict[str, LLMConfig]:
+        """Current configs in a routing view, including disabled and cooling slots."""
+        return {n: s.config for n, s in self._slots.items() if preset in s.config.presets}
+
     def config(self, name: str) -> LLMConfig:
         return self._slots[name].config
 
@@ -193,17 +197,28 @@ class LLMPool:
             wakeups.append(queue_deadline - time.monotonic())
         return min(wakeups) if wakeups else None
 
-    def _exhaustion_reason(self, exclude: frozenset[str], payable: frozenset[str]) -> str:
-        if exclude & self._slots.keys():
+    def _exhaustion_reason(
+        self,
+        exclude: frozenset[str],
+        payable: frozenset[str],
+        preset: str,
+    ) -> str:
+        members = self.members(preset)
+        if exclude & members.keys():
             return "excluded"
-        if not self._slots:
+        if not members:
             return "empty_pool"
-        if not any(slot.config.api_key_ref in payable for slot in self._slots.values()):
+        if not any(c.api_key_ref in payable for c in members.values()):
             return "no_keys"
         return "all_disabled"
 
-    def _raise_exhausted(self, exclude: frozenset[str], payable: frozenset[str]) -> None:
-        reason = self._exhaustion_reason(exclude, payable)
+    def _raise_exhausted(
+        self,
+        exclude: frozenset[str],
+        payable: frozenset[str],
+        preset: str,
+    ) -> None:
+        reason = self._exhaustion_reason(exclude, payable, preset)
         message = {
             "excluded": "every candidate model was excluded for this request",
             "empty_pool": "the LLM pool has no slots",
@@ -219,12 +234,14 @@ class LLMPool:
         self,
         payable: frozenset[str],
         exclude: frozenset[str],
+        preset: str = "balanced",
         eligible_names: frozenset[str] | None = None,
     ) -> list[_Slot]:
         return [
             s
             for s in self._slots.values()
-            if (eligible_names is None or s.config.name in eligible_names)
+            if preset in s.config.presets
+            and (eligible_names is None or s.config.name in eligible_names)
             and s.config.api_key_ref in payable
             and not s.disabled
             and s.config.name not in exclude
@@ -254,12 +271,13 @@ class LLMPool:
         payable: frozenset[str],
         *,
         exclude: frozenset[str] = frozenset(),
+        preset: str = "balanced",
     ) -> datetime | None:
         """When a candidate comes back on its own, or ``None`` where one can serve
         right now — the same answer a queue that timed out is given, for a caller whose
         own clock ran out instead."""
         now = datetime.now(UTC)
-        candidates = self._candidates(payable, exclude)
+        candidates = self._candidates(payable, exclude, preset)
         if any(self._is_free(s, now) for s in candidates):
             return None
         return self._earliest_return(candidates, now)
@@ -344,6 +362,7 @@ class LLMPool:
         operation: str | None = None,
         exclude: frozenset[str] = frozenset(),
         answer_deadline: float | None = None,
+        preset: str = "balanced",
         eligible_names: frozenset[str] | None = None,
     ) -> list[LLMConfig]:
         """Take up to ``width`` distinct slots for one call, waiting as ``wait`` allows
@@ -355,7 +374,7 @@ class LLMPool:
                 # Recomputed per iteration: the longer the queue wait, the less budget is
                 # left for the answer, and the stricter the choice below becomes.
                 remaining = None if answer_deadline is None else answer_deadline - time.monotonic()
-                candidates = self._candidates(payable, exclude, eligible_names)
+                candidates = self._candidates(payable, exclude, preset, eligible_names)
                 taken = self._reserve(
                     candidates,
                     width=width,
@@ -367,7 +386,7 @@ class LLMPool:
                 if taken:
                     return taken
                 if not candidates:
-                    self._raise_exhausted(exclude, payable)
+                    self._raise_exhausted(exclude, payable, preset)
                 if queue_deadline is not None and time.monotonic() >= queue_deadline:
                     raise NoLLMAvailableError(
                         "no LLM slot came free within wait",
@@ -389,6 +408,7 @@ class LLMPool:
         operation: str | None = None,
         exclude: frozenset[str] = frozenset(),
         answer_deadline: float | None = None,
+        preset: str = "balanced",
         eligible_names: frozenset[str] | None = None,
         still_needed: Callable[[], bool] | None = None,
     ) -> list[LLMConfig]:
@@ -400,7 +420,7 @@ class LLMPool:
             now = datetime.now(UTC)
             remaining = None if answer_deadline is None else answer_deadline - time.monotonic()
             return self._reserve(
-                self._candidates(payable, exclude, eligible_names),
+                self._candidates(payable, exclude, preset, eligible_names),
                 width=width,
                 recovery_width=1,
                 remaining=remaining,

@@ -1,173 +1,174 @@
 # Freetier preset refresh prompt
 
-Standalone runbook. Hand this whole file to an LLM agent with repo access and
-web access, or follow it by hand. It regenerates `src/llmbroker/presets/freetier.toml` —
-llmbroker's curated free-tier LLM pool — from current public sources.
+Refresh **all supported free-tier generations together**. Work at the repository root
+with public web access. Read [invariants](../../../specs/reference/invariants.md),
+[provider evidence and selection rules](../../../specs/reference/freetier-providers.md#selecting-the-three-views)
+and the [mirror rule](../../../specs/reference/rules/model-list.md#the-mirror-a-sync-brings-its-own-entries-into-line).
+Run `. ./activate.sh` before each shell session that uses Invoke or pytest.
+Never use credentials, probe inference, change a host, bump the version or commit.
 
-This file is generation 1, read by every installed release, which ignores keys it
-does not know. An `[[llms]]` row carries only `name`, `base_url`, `model`,
-`api_key_ref`, `parallel` and `weight` (`tests/test_preset_generations.py` enforces
-it); a change an older release would misread needs a new generation's file, which is
-a code change, not a refresh.
+## 1. Record the starting catalogs
 
-Background reading before you start (do not skip):
+Readers fetch their own file from GitHub `main` on refresh without a package
+upgrade. Save the current rows, weights, keys and help from both files under
+`src/llmbroker/presets/`. Include any additional supported generations.
 
-- [`../../../specs/reference/freetier-providers.md`](../../../specs/reference/freetier-providers.md) —
-  the rate-limit dimensions, the `effort`/`value` taxonomies, the currently
-  curated providers, and the sources list. This is the document you refresh.
-- [`../../../specs/reference/rules/model-list.md`](../../../specs/reference/rules/model-list.md) —
-  where a curated list comes from and the mirroring rule, which govern how a
-  refreshed preset lands on a running deployment. You do not implement this behavior;
-  you must not violate its invariants (see Guardrails below, and
-  [`../../../specs/reference/invariants.md`](../../../specs/reference/invariants.md)).
-The `effort`/`value` buckets are defined in `freetier-providers.md` alone —
-llmbroker parses neither, so do not invent new ones.
+| File | Reader | Shape |
+|---|---|---|
+| `freetier.toml` | v1.12.1 and earlier | One flat pool. Only `name`, `base_url`, `model`, `api_key_ref`, `weight` and optional `parallel` on a row. |
+| `freetier.gen2.toml` | Reader with routing views | One pool with explicit `presets` memberships. |
 
-## 1. Consult the sources
+When introducing a generation, the new file may not yet exist. Record
+its absence and create it from the reviewed selection. Use the previous
+generation as the baseline for identities, priors, key help and upgrades.
+An existing file that failed to download is a different case. Investigate
+the failure before changing its entries.
 
-Start from the sources already listed in `freetier-providers.md` and refresh
-each one:
+Check both paid catalogs for name conflicts. Work on drafts until each
+reader can use its proposed file. Track incumbents unique to older files.
 
-- the OpenRouter models/rankings pages — free `:free` models, the
-  account-wide shared quota, current quality ranking;
-- each currently curated provider's own free-tier docs / rate-limit / status
-  page (Groq, Google AI Studio / Gemini, OpenRouter);
-- each candidate provider's docs (Cerebras, Mistral La Plateforme, and any
-  new candidate you find worth evaluating);
-- community trackers that watch free-tier behavior and reliability
-  (`cheahjs/free-llm-api-resources` and the other repos listed in the
-  Sources section).
+Inventory the current [provider sources](../../../specs/reference/freetier-providers.md#sources).
+Check production status, standing free access, general text support, OpenAI
+compatibility, exact IDs, key signup, data use and quota scope. Look for new
+providers and siblings. For OpenRouter enumerate fixed `:free` IDs in the
+[roster](https://openrouter.ai/api/v1/models), then check the public
+`/api/v1/models/{author}/{id}:free/endpoints` list for the actual upstream.
+Confirm a withdrawal with both. Recheck discrepancies before retiring a route.
+Treat a broken source as an outage, never as proof of withdrawal.
 
-Record what you actually read — every number you write down must trace back
-to one of these.
+For **every** provider with multiple candidates, look up the scope of its
+free limits independently of their values. Search provider docs, support
+replies and published change notices for per-model counters, shared families,
+alias groups and account caps. Record the applicable date, citation and
+confidence. A project or organization can have a separate allowance per model.
+Check explicit exceptions and shared limits before counting an extra. Use the
+[quota evidence rule](../../../specs/reference/freetier-providers.md#selecting-the-three-views)
+even when the provider's pricing table lists identical numbers.
 
-## 2. Re-derive the three curated axes
+## 2. Build one comparison table
 
-For each candidate provider/model, using the taxonomies fixed in
-`freetier-providers.md`:
+Date the snapshot in UTC. List every candidate and incumbent, including exclusions
+and why. Attach links, dates, sample counts, successes, validation failures,
+timeouts, reasoning mode and workload where reported. Distinguish the exact free
+endpoint from another provider serving the same model.
 
-- **the limit windows** (requests per minute and per day, and any token
-  windows) — recorded in `freetier-providers.md` only, since the preset carries
-  no limit field. Check whether the limit is per-model or per-account/provider
-  (both shapes exist — see the "Rate-limit dimensions" section).
-- **`effort`** — how hard the key is to obtain: `oauth < signup < verify <
-  console < waitlist`.
-- **`value`** — whether the provider exposes at least one genuinely useful
-  model and how good it is: `high` / `good` / `niche`, judged from current
-  benchmarks/rankings, not from the number of models offered.
-- **`weight`** — mandatory on every `[[llms]]` row: the curated prior on the
-  quality rating the entry is expected to earn, `0..1` on the same scale as a
-  host rating. The router ranks on it until real ratings outweigh it, so a row
-  left without one sinks to the bottom of every pool that adopts the refresh.
-  Row order carries no priority; the weight is the only thing that does.
+- Gather several public quality tasks from independent evaluators. Check
+  [Artificial Analysis](https://artificialanalysis.ai/leaderboards/models),
+  [OpenRouter](https://openrouter.ai/models), Vals and model cards. Identify
+  republished results. Use a common task panel across the ranked candidates.
+- Prefer repeated whole-answer timings on the actual free routes. Start with
+  [FreeLLM Radar](https://freellmradar.com/leaderboard.json), then look for
+  independent published comparisons, including studies outside the dashboard.
+  Use the same reference route within each workload when joining studies.
+  Preserve the numerator and denominator. Flag small and censored samples.
+- Cross-check with OpenRouter's per-upstream latency and output rate, provider
+  reports and a second independent benchmark. Label paid proxies. Neither
+  first-token latency nor tokens per second gives a whole-answer deadline.
+  Keep unknowns explicit. Never impose an absolute speed cutoff.
 
-  | weight | meaning |
-  |---|---|
-  | 0.8–1.0 | frontier-class |
-  | 0.6–0.8 | strong general-purpose |
-  | 0.4–0.6 | usable, clearly behind the leaders |
-  | < 0.4 | niche or weak |
+## 3. Compute and review each view
 
-  Informed by benchmarks, not equal to any of them — the number predicts how a
-  host will rate an ordinary answer. Justify each one from the same sources as
-  the axes above.
+Copy [the benchmark CSV](../../../specs/reference/freetier-benchmarks.csv) to
+a draft and replace the inputs with this refresh's verified evidence. Follow
+[the input instructions](../../../specs/reference/freetier-providers.md#reproducing-a-refresh).
+Run `python scripts/rank_freetier.py path/to/draft.csv`. The script calculates
+memberships and compares model and provider counts. It never contacts a provider
+or edits the catalog.
 
-## 3. Apply the curation rules
+Apply the [selection rules](../../../specs/reference/freetier-providers.md#selecting-the-three-views)
+to the same field. Show unrounded calculations before rounding for display.
+Compute each view independently. Mark the balanced provider core first.
+Walk **all** remaining eligible routes, including siblings and models already
+selected for another view. Never stop at last refresh's model counts.
 
-- One genuinely useful model per provider — curate, do not pad.
-- Drop a model that adds no availability: another entry drawing on the same
-  quota *and* the same upstream buys nothing, since there is no quality-aware
-  routing to exploit the difference.
-- **An aggregator is the exception, and it must be checked, not assumed.** A
-  provider that hosts nothing itself (OpenRouter) routes each model to an
-  upstream, and a free model usually has exactly one upstream with no fallback
-  behind it — so it inherits that upstream's outages whole. Two entries on two
-  different upstreams are therefore worth two slots even though they share one
-  account-wide quota: onboarding is ranked by effort, so a user may hold that
-  key *alone* — precisely because one key reaches many upstreams — and a single
-  entry leaves them with no failover at all. Two entries sharing an upstream
-  remain worthless. Resolve the upstream per model from
-  `https://openrouter.ai/api/v1/models/<author>/<slug>:free/endpoints` (the
-  `provider_name` field); never infer it from the model's author, which is a
-  different thing.
-- Keep the pool multi-provider. A single-provider or paid-tier preset
-  defeats the premise of pooling independent quota buckets.
+For each view compare the provider representatives alone with the full result.
+Show the ordered shortlist, each addition and exclusion with its quota evidence,
+distinct provider count, mean ranks and key changes. Output one row per endpoint
+with all its memberships. Check which models lead a fresh installation by weight
+and whether a two-model race could use one provider twice. Check the results
+with a second speed source or plausible orderings for uncertain routes.
+Omit each quality task in turn.
+Explain any changed winners. Preserve an eligible incumbent where conflicting
+evidence cannot resolve a close call.
 
-## 4. Respect the catalog-identity invariants
+Apply the [curation rules](../../../specs/reference/freetier-providers.md#curation-rules-for-adding-and-removing-entries)
+before editing. If any view fails, keep all shipped outputs unchanged. Report
+the missing evidence or providers and what would allow another attempt.
 
-- **A model bump is a new entry with a new name.** Never change the `model`
-  field of an existing `[[llms]]` entry — encode the version in the entry
-  name instead (e.g. `groq-llama-3.3-70b` → `groq-llama-4-70b`) so old and
-  new versions coexist as distinct entries. A sync refuses an in-place `model`
-  change; the deployment's learned evidence under the old name is about the
-  old model.
-- **When a strictly better sibling replaces an old model, remove the old
-  entry.** They usually share one provider quota; leaving both in the preset
-  means a still-endorsed old model keeps burning shared quota on worse
-  answers. Nobody is stranded by it: the arrival carries the same
-  `api_key_ref`, so whoever could call the old entry can call the new one.
-- **Removing an entry removes it from every installation that follows this
-  preset**, including installations holding a working key for it. A sync mirrors
-  the preset and weighs nothing, so a removal is not a recommendation — it is a
-  deletion downstream, and for an installation whose only key is that provider's
-  it means no pool at all.
-- **So remove an entry only when it can no longer be called**: the endpoint is
-  withdrawn, or its free tier ended. Never because the model is weak, dated or
-  redundant.
-- **A model still callable but not worth routing to gets the lowest weight
-  instead of a removal.** Weight orders the pool, so installations with better
-  providers never reach it, and the one that has nothing else keeps working.
-  Reaching for a removal where a low weight would do is the failure mode this
-  rule exists against.
-- Keep sibling models from one provider in the preset simultaneously only as
-  a deliberate decision (genuinely different quota pools, or an aggregator's
-  genuinely different upstreams), never as leftovers from a half-finished
-  refresh. State which of the two it is in the diff summary.
-- **A model either generation of the paid catalog (`paid-catalog.toml`, `paid-catalog.gen2.toml`) lists does not belong in this pool.**
-  Pool entries here are named `<provider id>-<model id>`, and a model declared
-  from the catalog resolves to a machine-formed name of exactly that shape, so a
-  model held by both files collides and a provision refuses it. If the
-  model belongs in the free pool, take it out of the catalog instead: the
-  endpoint and the `api_key_ref` are the same either way, and the billing tier
-  lives in the user's provider account, not in a config field.
+## 4. Update every generation from the same evidence
 
-## 5. Regenerate the outputs
+- Write the union to `freetier.gen2.toml` with one row per endpoint and every
+  eligible view in `presets`. Preserve unchanged identities. Use a new name for
+  a different model. Include one quality weight per row and one help table per
+  used key with current signup, effort, value and data-use guidance.
+- Refresh `freetier.toml` with the compatible balanced rows, omitting
+  `presets`. Keep their identities, endpoints, key references, weights and
+  help consistent. Exclude specialist-only additions. If a model requires
+  an API the old reader cannot call, find a compatible alternative on that
+  key. Stripping an essential field would silently change the request.
+- Recheck each key previously served by the flat file. Apply the
+  [flat-pool rule](../../../specs/reference/freetier-providers.md#curation-rules-for-adding-and-removing-entries)
+  to any key the new default would drop. Record the replacement, retained
+  fallback or verified withdrawal. Revisit these exceptions every refresh.
+- Remove withdrawn routes from every affected generation. Rebuild help from
+  the keys used in each file separately. Leave stored secrets alone.
+- **Preserve the signup link contract.** Hosts can derive provider names
+  from the first Markdown label and treat every URL in help as a signup
+  link. Compare each retained key with its starting help, including keys
+  carried into a new generation. Keep its verified signup URL and label
+  exactly as written. Change them only for a verified provider change and
+  report the impact. For a new key use a short provider name linked to its
+  signup page. Keep data-use warnings in plain text. Put supporting links
+  to privacy policies, terms and settings in the evidence document.
+- **Keep the CLI's provider order.** The `env` command lists distinct keys
+  in order of first occurrence in the eligible `[[llms]]` rows. Reordering
+  the `[keys]` tables alone has no effect. Benchmark rank determines
+  membership. Use the previous row order for presentation. Keep surviving
+  keys in their original relative order, placing a replacement in the old
+  provider's position. Append genuinely new keys. When creating a generation,
+  inherit the flat file's order for shared keys. List default rows before
+  specialist-only additions. Check the flat pool and each view separately.
+- Install the reviewed draft as `specs/reference/freetier-benchmarks.csv`.
+  Replace the dated evidence in `specs/reference/freetier-providers.md` with
+  sources, raw inputs, ranking, exclusions, limits, uncertainty and rationale for
+  weight changes. Keep historical measurements separate. Review single-key impact.
 
-- Rewrite `src/llmbroker/presets/freetier.toml`: one `[[llms]]` row per curated
-  model (with `weight`), one `[keys.<API_KEY_REF>]` sub-table per provider (with
-  `effort`, `value`, `help`).
-- Update `specs/reference/freetier-providers.md`: the curated-providers
-  table, the candidate-providers list, the per-provider notes, the sources
-  list, and the refresh date.
+## 5. Verify and hand over
 
-## 6. Validate before proposing the change
+Re-run `python scripts/rank_freetier.py` on the installed panel. From the
+repository root with the environment activated, run the focused checks.
 
-- Load `src/llmbroker/presets/freetier.toml` through the file registry and
-  confirm every row parses, and that every `[keys.*]` section carries an
-  `effort`, a `value` and a `help`. The loader validates none of the three — it
-  relays them — so this is a check to run, not one to delegate.
-- Confirm every `[[llms]]` row carries a `weight` within `[0, 1]`. The parser
-  refuses a malformed one, but it accepts a missing one as `0.0` — so this is a
-  check to run, not one to rely on the loader for.
-- Cross-check both paid catalog generations in `src/llmbroker/presets/`: no `[[llms]]` `name` may equal a
-  `<provider id>-<model id>` pair from the catalog.
-- `invoke pre` and `python -m pytest` are green.
-- Present a diff summary — added / removed / changed models, and the
-  sourced reason for each — for human review. Do not commit the change
-  yourself; the human decides whether to merge.
+```bash
+python -m pytest -q tests/test_cli_env.py tests/test_preset_generations.py tests/test_freetier_ranking.py
+```
 
-## Guardrails
+Resolve any draft problems before the full checks. Run `invoke pre`,
+`invoke test` (both clocks) and `invoke downstream`. The preset tests
+exercise the local files offline.
+Compare each output with its draft and its previous version. Check IDs, paid
+collisions, help, weights, memberships, independent providers and the effect
+on users of each key alone. Verify the CLI's key and model lists offline.
+For each retained key compare the ordered signup labels and all URLs in
+the old and new help. Resolve accidental differences before running host
+tests. Check that common keys have the same guidance across generations.
 
-- **Facts only from sources.** Every limit figure and every `effort`/`value`
-  value must trace to a cited source captured in `freetier-providers.md`. Never
-  guess a number.
-- **Curation, not accumulation.** Adding a model requires a value
-  justification. The goal is a small, dependable pool.
-- **Human-in-the-loop.** Output a reviewed diff, never an unattended commit.
-- **Taxonomies are curation convention, not a parsed vocabulary.** llmbroker
-  relays whatever a `[keys.REF]` section holds without validating it, so a new
-  bucket breaks nothing in code and everything in comparability. Changing the
-  `effort`/`value` shapes is a separate change to `freetier-providers.md` — not
-  something to do inside a routine refresh.
-- **Entry identity is immutable.** Never repoint an existing entry name at a
-  different `model`.
+Check reader compatibility separately from changes in the provider roster.
+In an isolated temporary home for each supported reader, populate its `presets/`
+cache with both files. Verify the URL fetched and the cache written by each
+reader using local responses. First sync the previous file, then the draft,
+then the draft again. Compare v1.12.1's `curated_pool(home=...)` and installed
+rows with the **refreshed flat draft**, including weights and help. Check the
+current reader against balanced, fast and quality separately. Verify removals,
+single-key routing with simulated answers, an idempotent second sync and an
+untouched cache for the other generation. A successful parse alone is insufficient.
+
+For downstream failures, distinguish a file an older reader misreads from a
+host pinning a removed key in sample configuration, documentation or tests.
+Repeat affected tests in disposable host checkouts with the released reader
+and only its flat catalog replaced. A regression in that combination affects
+installed users without a broker upgrade. Check the help as well as the
+models. Record affected hosts and the exact assertions. Do not change the hosts.
+
+Report results per host and reader, differences from each starting file
+by key and view, uncertainties and readiness for review. Explain which
+installations pick up the change when it reaches `main`. Do not push.

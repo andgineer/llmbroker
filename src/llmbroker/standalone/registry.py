@@ -3,7 +3,16 @@
 import tomllib
 from pathlib import Path
 
-from llmbroker.models import DEFAULT_API, KeyInfo, LLMConfig, ModelList, check_api, check_weight
+from llmbroker.models import (
+    DEFAULT_API,
+    DEFAULT_PRESETS,
+    KeyInfo,
+    LLMConfig,
+    ModelList,
+    check_api,
+    check_weight,
+    model_presets,
+)
 
 
 def _int_or_none(value: object) -> int | None:
@@ -51,6 +60,7 @@ def config_from_entry(entry: dict) -> LLMConfig | None:
         from_preset=True,
         weight=_weight_from_entry(entry.get("weight"), name),
         api=_api_from_entry(entry.get("api"), name),
+        presets=model_presets(entry.get("presets", DEFAULT_PRESETS)),
     )
 
 

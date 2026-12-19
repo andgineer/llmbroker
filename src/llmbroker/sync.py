@@ -238,6 +238,13 @@ class LLMs:
         self._run = partial(_run_on, loop)
         self._async = async_llms
 
+    def for_preset(self, preset: str) -> "LLMs":
+        """Keep this caller's scope while choosing its default routing view."""
+        return LLMs(self._broker, self._loop, self._async.for_preset(preset))
+
+    def snapshot(self) -> PoolSnapshot:
+        return self._run(self._async.snapshot())
+
     @property
     def scope(self) -> str | None:
         return self._async.scope
@@ -246,6 +253,7 @@ class LLMs:
         self,
         prompt: str,
         *,
+        preset: str | None = None,
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -258,6 +266,7 @@ class LLMs:
             self._run(
                 self._async.ask(
                     prompt,
+                    preset=preset,
                     operation=operation,
                     trace_id=trace_id,
                     wait=wait,
@@ -273,6 +282,7 @@ class LLMs:
         messages: list[dict],
         *,
         tools: list[dict] | None = None,
+        preset: str | None = None,
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -286,6 +296,7 @@ class LLMs:
                 self._async.chat(
                     messages,
                     tools=tools,
+                    preset=preset,
                     operation=operation,
                     trace_id=trace_id,
                     wait=wait,
@@ -300,6 +311,7 @@ class LLMs:
         self,
         prompt: str,
         *,
+        preset: str | None = None,
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -315,6 +327,7 @@ class LLMs:
             self._loop,
             self._async.stream(
                 prompt,
+                preset=preset,
                 operation=operation,
                 trace_id=trace_id,
                 wait=wait,
@@ -427,6 +440,10 @@ class Broker:
         # collector could break, and the teardown would then run on whatever thread it hits.
         return LLMs(self, self._loop, self._async.llms)
 
+    def for_preset(self, preset: str) -> LLMs:
+        """Select a routing view over the same installation."""
+        return self.llms.for_preset(preset)
+
     def for_scope(self, scope: str) -> "LLMs":
         """A caller that pays with ``scope``\'s own keys and writes ``scope`` on every
         row it journals. Costs no I/O."""
@@ -447,6 +464,7 @@ class Broker:
         self,
         prompt: str,
         *,
+        preset: str | None = None,
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -456,6 +474,7 @@ class Broker:
     ) -> Result:
         return self.llms.ask(
             prompt,
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             wait=wait,
@@ -469,6 +488,7 @@ class Broker:
         messages: list[dict],
         *,
         tools: list[dict] | None = None,
+        preset: str | None = None,
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -479,6 +499,7 @@ class Broker:
         return self.llms.chat(
             messages,
             tools=tools,
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             wait=wait,
@@ -491,6 +512,7 @@ class Broker:
         self,
         prompt: str,
         *,
+        preset: str | None = None,
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -501,6 +523,7 @@ class Broker:
     ) -> Stream:
         return self.llms.stream(
             prompt,
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             wait=wait,

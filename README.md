@@ -27,6 +27,7 @@ Add any provider keys you have; models without keys are skipped automatically.
 
 | | |
 |---|---|
+| **One broker, three presets** | Calls default to `balanced`. Use `preset="fast"` for a quick task or `broker.for_preset("quality")` for deeper work. |
 | **Resilient by default** | Automatically tries another model after rate limits and provider failures |
 | **Recovery without delays** | Rechecks a failed model alongside a working one; disable with `parallel_recovery=False` |
 | **Lower latency on demand** | `fastest_of=2` queries multiple models and returns the first complete reply |

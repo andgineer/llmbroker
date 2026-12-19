@@ -5,7 +5,10 @@ activity. Both work in a simple script and in a multi-process deployment.
 
 ## Pool state {#pool-health}
 
-`snapshot()` returns both pool-wide information and the state of each model:
+`broker.snapshot()` describes the default balanced view. Use
+`broker.for_preset("fast").snapshot()` to inspect another [preset](usage.md#presets).
+The provider counts, missing keys and models reflect that view. Key presence
+covers the installation, including credentials held for other users.
 
 ```python
 snap = broker.snapshot()
@@ -38,7 +41,7 @@ from the maintained model list the broker follows, and for a direct model from
 the paid catalog. See [API keys](secrets.md).
 
 Availability is counted by provider (`api_key_ref`), not by model. Models using
-the same key share a quota and failure domain, so they count as one provider.
+the same key count as one provider even when each has its own quota.
 `degraded` is true when fewer than two providers are usable. With one provider,
 the pool still works but cannot switch providers after a rate limit. With zero,
 it cannot serve requests. `degraded` is false for a registry with no pool models.
@@ -51,7 +54,7 @@ own row shows the disabled state.
 
 ### Availability alerts {#alerts}
 
-You do not need to poll `snapshot()`. When availability changes, llmbroker writes
+The provider availability alerts cover balanced. When availability changes, llmbroker writes
 a message through the `llmbroker.broker` logger. A monitoring system can alert on
 the following messages.
 
@@ -95,6 +98,14 @@ A missing key by itself is not an alert condition if at least two other provider
 are usable.
 
 ## Call journal {#journal}
+
+`calls()` and `stats()` include all presets visible to the caller's scope.
+An overlapping model has one history across views. Binding a preset changes
+routing and the live snapshot, leaving journal queries unchanged.
+
+Use `stats()` for current counts from a queryable journal. With the default
+optimizer, a snapshot's per-model `metrics` come from the last pool rebuild
+and can be empty until the next one. Ratings affect live selection immediately.
 
 Old records are deleted automatically. The journal store's `retention` parameter
 controls how long they are kept and defaults to 90 days. See

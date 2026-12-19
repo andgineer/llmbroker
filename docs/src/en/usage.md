@@ -28,6 +28,51 @@ You can configure a paid model for direct calls with
 `broker.direct("opus").ask(...)`. It is not part of the pool. See
 [Direct model calls](direct.md).
 
+### Choosing a preset {#presets}
+
+A single broker can serve all three presets at once. Each preset selects models
+from the same `freetier` list. Use `balanced` for everyday work, `fast` for
+simple requests, or `quality` for harder questions where you can wait longer.
+
+```python
+from llmbroker import Broker
+
+with Broker() as broker:
+    summary = broker.ask("Explain gravity in five words")  # balanced
+    label = broker.ask("Classify 'thank you' as positive or negative", preset="fast")
+    review = broker.for_preset("quality")
+    answer = review.ask("Explain when a distributed lock can fail")
+```
+
+The same calls work with `AsyncBroker`. The view is reusable. Passing `preset=`
+to `ask`, `chat` or `stream` overrides its choice for one request. Combine
+per-user keys and a default view with `broker.for_scope(user_id).for_preset("fast")`.
+
+Retries and races stay within the selected view. With no usable model you get
+[`NoLLMAvailableError`](#errors), even if another view can answer. Use
+`llmbroker env freetier --preset fast` to check the keys a view can use.
+The current fast view accepts Google and Groq keys. Quality accepts Google and
+OpenRouter. Balanced accepts all three. Each provider can contribute several
+models but counts once for failover.
+
+Public benchmarks guide membership. The [normal ordering](#weight) applies
+within each view. Fast can start with the same model as balanced and restrict
+fallbacks to the faster group. A [race](#parallel) may use two models from
+one provider. Set [`wait`](#wait) if the call has a deadline.
+
+If a model appears in several views, each uses the same capacity, cooldown,
+disable flag and ratings for that operation. A rating for translation affects
+translation across views. Use a different `operation` for a different task.
+
+**Upgrading an existing installation.** Upgrade every process sharing a registry
+or data directory together. Older readers ignore view membership. Then run
+`broker.sync("freetier")` once or allow the normal [refresh](#sync). Existing
+rows without memberships serve balanced only until the list updates. The
+generation-two list omits Z.AI, so add another supported key before upgrading
+if Z.AI is your only provider. Generation-one installations still receive
+updated models in their flat list, which includes Z.AI. Sync leaves stored
+secrets in place.
+
 ### Where the model list is stored {#file}
 
 The broker stores the list in [llmbroker's data directory](#state) and updates it
@@ -79,8 +124,10 @@ report = broker.sync("freetier")  # freetier is the model-list name
 print(llmbroker.format_report(report))  # log the report or send it to an administrator
 ```
 
-By default, the broker checks for updates about once a day during an ordinary
-call. No scheduled job is required, and an idle process performs no checks.
+One sync updates all presets together. Its report covers the full list.
+A bound view picks up the refreshed membership automatically. By default,
+the broker checks for updates about once a day during an ordinary call.
+An idle process performs no checks.
 
 If an automatic update fails, the broker logs a warning and continues with the
 existing configuration. An explicit `broker.sync(...)` reports the failure to

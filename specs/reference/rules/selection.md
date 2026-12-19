@@ -10,6 +10,20 @@ The `Optimizer` computes both. `optimize=True` (the default) activates it; an
 explicit instance tunes it. Its lifecycle has exactly two phases, AVAILABLE and
 COOLING, always derived from the recorded cooldown instant versus now.
 
+## Routing views
+
+A routed call uses balanced unless a caller binds a view with `for_preset` or
+the call chooses `preset=`, which takes precedence. Every acquisition, race,
+replacement, retry and recovery stays within that view, including after a
+rebuild. Exhaustion and retry times refer only to eligible members. A caller
+keeps its view name through refresh and sees current membership. Direct calls
+remain independent.
+
+One model in several views still has one slot, concurrency limit, cooldown,
+disable flag and history. Quality remains per model and operation. Scope
+governs credentials and journal visibility. A preset never filters historical
+calls or counts them again. See [the decision](../decisions.md#presets-are-views-of-one-pool).
+
 ## Cooldown: trust the provider
 
 On a 429/503 the wait is computed from *that response's own* signal:
@@ -227,8 +241,8 @@ whatever presentation it wants.
 
 **The measure is the provider, not the entry.** Of the distinct `api_key_ref`s
 among managed entries, how many have a key: `providers_usable` of
-`providers_total`. Two entries on one ref are one quota and one failure domain,
-so they count once.
+`providers_total`. Two entries on one ref share a credential and a provider
+failure domain even when their model quotas differ, so they count once.
 
 **One usable provider is degraded**: a single quota with nothing to fail over
 to, which is the failover feature's own definition rather than a tuning knob.
@@ -295,9 +309,10 @@ model.
 
 ### One measurement, two consumers
 
-`snapshot()` carries the same numbers the alarm uses — the per-LLM mapping, the
-counts, the missing keys with their help text, and the same `degraded`
-predicate. An admin UI needs one call, and the log and the UI cannot diverge.
+The rebuild alarm and the default `snapshot()` measure balanced. A view's
+`snapshot()` reports its own members, provider counts, missing keys and
+degradation using the same installation-wide key measurement. `get` and
+`count` inspect that view too. Sync reports cover the entire list.
 
 The help text is read only when a key is actually missing, so a fully-keyed pool
 adds no I/O to a rebuild at all, and `snapshot()` never performs any. Where the

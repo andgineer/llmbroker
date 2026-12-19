@@ -26,7 +26,7 @@ _PRESET_URL = (
     "https://raw.githubusercontent.com/andgineer/llmbroker/main/src/llmbroker/presets/{file}"
 )
 # The generation of each curated file this release reads; an unlisted name is generation 1.
-_GENERATIONS = {PAID_CATALOG: 2}
+_GENERATIONS = {PAID_CATALOG: 2, POOL_PRESET: 2}
 
 
 def preset_file_name(name: str) -> str:
@@ -34,7 +34,7 @@ def preset_file_name(name: str) -> str:
     generation this release reads.
 
     >>> preset_file_name("paid-catalog"), preset_file_name("freetier")
-    ('paid-catalog.gen2.toml', 'freetier.toml')
+    ('paid-catalog.gen2.toml', 'freetier.gen2.toml')
     """
     generation = _GENERATIONS.get(name, 1)
     return f"{name}.toml" if generation == 1 else f"{name}.gen{generation}.toml"

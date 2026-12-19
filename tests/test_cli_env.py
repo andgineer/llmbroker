@@ -178,4 +178,4 @@ def test_the_fetched_preset_is_the_one_named(capsys, monkeypatch):
     assert rc == 0
     assert "FETCHED_KEY=" in out
     assert "# FETCHED_KEY — Sign up at example.com." in out
-    assert "src/llmbroker/presets/freetier.toml" in urlopen.call_args[0][0]
+    assert "src/llmbroker/presets/freetier.gen2.toml" in urlopen.call_args[0][0]

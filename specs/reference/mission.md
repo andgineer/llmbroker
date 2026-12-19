@@ -5,9 +5,9 @@ independent providers.
 
 ## The requirements
 
-1. **Routing with failover**: a rate-limited or failing provider is backed off
-   and the next one tried within the same request; the caller sees an error only
-   once the whole pool is exhausted.
+1. **Routing with failover** keeps trying eligible providers when one fails.
+   Calls balance speed and quality by default. A caller can favor either and
+   keep that choice through failover, sharing what the broker learns.
 2. **Zero administration**: the curated model list keeps itself current inside a
    running installation, and obtaining a provider key is the one irreducible
    admin act — a free tier is issued to a person, not to a library.
@@ -36,8 +36,8 @@ independent providers.
 
 ## The size of the problem
 
-A pool is **a handful of endpoints** — a few independent providers, a model or
-two each — served by **a few processes**, for at most **dozens of end users**.
+A pool is **a handful of endpoints** — a few independent providers with
+a small selection each — served by **a few processes**, for at most **dozens of end users**.
 That is not an observation about today's installations, it is the shape of the
 problem: a free tier is quota that runs out, which is not the substrate anything
 large is built on.

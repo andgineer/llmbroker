@@ -34,6 +34,7 @@ class RoutedStream:
         messages: list[dict],
         receipt: CallReceipt,
         *,
+        preset: str,
         operation: str | None,
         trace_id: str | None,
         wait: float | None,
@@ -47,6 +48,7 @@ class RoutedStream:
         self._ring = ring
         self._messages = messages
         self._receipt = receipt
+        self._preset = preset
         self._operation = operation
         self._trace_id = trace_id
         self._wait = wait
@@ -154,6 +156,7 @@ class RoutedStream:
             attempt=attempt,
             ring=self._ring,
             operation=self._operation,
+            preset=self._preset,
             trace_id=self._trace_id,
             answer_deadline=answer_deadline,
             width=self._fastest_of if self._fastest_of is not None and self._fastest_of > 1 else 1,

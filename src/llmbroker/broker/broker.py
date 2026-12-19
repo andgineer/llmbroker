@@ -198,7 +198,7 @@ class AsyncBroker:
         self._pool_view = PoolView(
             pool,
             self._metrics_map,
-            health=lambda: self._catalog.health,
+            health=self._catalog.health_for,
             direct_missing_keys=lambda: self._catalog.direct_missing_keys,
             direct_unresolved=lambda: self._catalog.direct_unresolved,
             payable=lambda: self._catalog.payable,
@@ -245,6 +245,10 @@ class AsyncBroker:
         if self._closing is not None:
             raise RuntimeError("the broker is closed")
         self._streams.add(stream)
+
+    def for_preset(self, preset: str) -> AsyncLLMs:
+        """Select balanced, fast or quality over this installation's shared pool."""
+        return self.llms.for_preset(preset)
 
     def for_scope(self, scope: str) -> AsyncLLMs:
         """A caller that pays with ``scope``\'s own keys, falling back to the shared
@@ -406,6 +410,7 @@ class AsyncBroker:
         self,
         prompt: str,
         *,
+        preset: str | None = None,
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -415,6 +420,7 @@ class AsyncBroker:
     ) -> AsyncResult:
         return await self.llms.ask(
             prompt,
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             wait=wait,
@@ -428,6 +434,7 @@ class AsyncBroker:
         messages: list[dict],
         *,
         tools: list[dict] | None = None,
+        preset: str | None = None,
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -438,6 +445,7 @@ class AsyncBroker:
         return await self.llms.chat(
             messages,
             tools=tools,
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             wait=wait,
@@ -450,6 +458,7 @@ class AsyncBroker:
         self,
         prompt: str,
         *,
+        preset: str | None = None,
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -462,6 +471,7 @@ class AsyncBroker:
         The broker closes it; use ``async with`` for earlier release."""
         return self.llms.stream(
             prompt,
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             wait=wait,
@@ -509,8 +519,7 @@ class AsyncBroker:
         return await self.llms.count()
 
     async def snapshot(self) -> PoolSnapshot:
-        await self.ensure_pool()
-        return await self._pool_view.snapshot()
+        return await self.llms.snapshot()
 
     # ------------------------------------------------------------------
     # Manual disable — the one verdict that actually excludes
@@ -568,32 +577,28 @@ class AsyncBroker:
         window may be truncated. Never provisions the pool."""
         return await self.llms.stats(since=since, limit=limit, operation=operation)
 
-    async def _on_exhausted(self, exc: NoLLMAvailableError, ring: KeyRing) -> bool:
+    async def _on_exhausted(self, exc: NoLLMAvailableError, ring: KeyRing, preset: str) -> bool:
         """The reactive trigger: a pool that could not answer is re-read, debounced and
         skipped for a caller already holding every key. Answers whether the re-read
         actually ran, which is what makes the caller's second pass worth taking."""
-        self._maybe_alert_underprov(exc)
+        self._maybe_alert_underprov(exc, preset)
         now = time.monotonic()
         if now < self._next_exhaustion_rebuild:
             return False
-        if await self._fully_keyed(ring):
+        if await self._fully_keyed(ring, preset):
             return False
         self._next_exhaustion_rebuild = now + _EXHAUSTION_DEBOUNCE_SEC
         await self._rebuild_safely("pool exhaustion")
         return True
 
-    async def _fully_keyed(self, ring: KeyRing) -> bool:
+    async def _fully_keyed(self, ring: KeyRing, preset: str) -> bool:
         """Whether this caller can already pay for every ref the pool names. An empty
         pool is not a full set: there the registry itself is what needs re-reading."""
-        refs = {cfg.api_key_ref for cfg in self._pool.configs.values() if cfg.api_key_ref}
+        refs = {cfg.api_key_ref for cfg in self._pool.members(preset).values() if cfg.api_key_ref}
         return bool(refs) and refs <= await ring.payable(refs)
 
-    def _maybe_alert_underprov(self, exc: NoLLMAvailableError) -> None:
-        """Fire when zero *keyed* configs are routable — the genuine alarm.
-
-        Keyless configs are excluded because they are never cooled, so one of them
-        would mask "every keyed model is COOLING"; other reasons log their own line.
-        """
+    def _maybe_alert_underprov(self, exc: NoLLMAvailableError, preset: str = "balanced") -> None:
+        """Report a preset where all keyed models are cooling."""
         if exc.reason != "timeout":
             return
         if self._optimizer is None:
@@ -605,13 +610,14 @@ class AsyncBroker:
             return
         payable = self._catalog.payable
         keyed_names = [
-            name for name, cfg in self._pool.configs.items() if cfg.api_key_ref in payable
+            name for name, cfg in self._pool.members(preset).items() if cfg.api_key_ref in payable
         ]
         all_offline = all(
             self._pool.state(name).phase is not LifecyclePhase.AVAILABLE for name in keyed_names
         )
-        if all_offline:
+        if keyed_names and all_offline:
             self._last_underprov_alert = now
             logger.warning(
-                "pool under-provisioned: all LLMs are COOLING — add more LLMs to the registry",
+                "pool under-provisioned: all keyed LLMs are COOLING in %s",
+                preset,
             )

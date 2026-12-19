@@ -75,6 +75,7 @@ class RouteCall:
     answer_deadline: float | None
     width: int
     recovery_width: int
+    preset: str = "balanced"
     client_failed: set[str] = field(default_factory=set)
     attempted: set[str] = field(default_factory=set)
     last_client_error: ProviderError | None = None

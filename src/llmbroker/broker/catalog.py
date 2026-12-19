@@ -183,9 +183,22 @@ class Catalog:
 
     @property
     def health(self) -> PoolHealth:
-        """The pool-wide counts from the last reconcile — the same numbers the
-        degradation alarm uses, so log and admin UI cannot diverge."""
+        """All registered providers across the installation."""
         return self._health
+
+    def health_for(self, preset: str | None) -> PoolHealth:
+        """Count each provider once among the models a call can use in this view."""
+        members = self._pool.configs if preset is None else self._pool.members(preset)
+        refs = {c.api_key_ref for c in members.values() if c.api_key_ref}
+        missing: dict[str, list[str]] = {}
+        for cfg in members.values():
+            if cfg.api_key_ref and cfg.api_key_ref not in self._payable:
+                missing.setdefault(cfg.api_key_ref, []).append(cfg.name)
+        return PoolHealth(
+            providers_usable=len(refs & self._payable),
+            providers_total=len(refs),
+            missing_keys=self._pending(missing),
+        )
 
     @property
     def payable(self) -> frozenset[str]:
@@ -308,30 +321,14 @@ class Catalog:
         return ref in shared or ref in self._scoped_refs
 
     async def _measure(self, managed: list[LLMConfig], direct: list[LLMConfig]) -> None:
-        shared = await self._ring.payable(c.api_key_ref for c in managed)
-        usable: set[str] = set()
-        missing: dict[str, list[str]] = {}
-        total: set[str] = set()
-        for cfg in managed:
-            if not cfg.api_key_ref:
-                continue
-            total.add(cfg.api_key_ref)
-            if self._held(cfg.api_key_ref, shared):
-                usable.add(cfg.api_key_ref)
-            else:
-                missing.setdefault(cfg.api_key_ref, []).append(cfg.name)
-        self._payable = frozenset(usable)
-        held_back = {ref: names for ref, names in missing.items() if ref not in usable}
+        refs = {c.api_key_ref for c in managed if c.api_key_ref}
+        shared = await self._ring.payable(refs)
+        self._payable = frozenset(ref for ref in refs if self._held(ref, shared))
+        missing = refs - self._payable
         direct_held = await self._direct_without_keys(direct)
-        # Help text is read only for a ref that is missing, so a fully-keyed
-        # installation — the common case — costs no read at all.
-        if held_back or direct_held:
-            await self._read_key_help({*held_back, *direct_held})
-        self._health = PoolHealth(
-            providers_usable=len(usable),
-            providers_total=len(total),
-            missing_keys=self._pending(held_back),
-        )
+        if missing or direct_held:
+            await self._read_key_help({*missing, *direct_held})
+        self._health = self.health_for(None)
         self._direct_missing_keys = self._pending(direct_held)
 
     async def _read_key_help(self, missing: set[str]) -> None:
@@ -367,7 +364,7 @@ class Catalog:
     def _report_health(self) -> None:
         """One line per transition only: a healthy log carries none of these, and a
         broken one carries exactly one per change."""
-        health = self._health
+        health = self.health_for("balanced")
         # Keyed on the state, not on the log level: 0 and 1 usable providers are
         # both ERROR but different states, and the 1 -> 0 step is the outage.
         if health.providers_total == 0:

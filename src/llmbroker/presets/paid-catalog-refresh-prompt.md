@@ -60,7 +60,7 @@ config depends on, so it is governed by a permanence contract:
 - **A model a shipped preset already pools does not belong here.** An alias
   entry's `name` is machine-formed `<provider id>-<model id>`, the same
   convention preset pool entries are named by, so a model this file shares with
-  `src/llmbroker/presets/freetier.toml` produces a name that collides with a pool
+  either `freetier.gen2.toml` or `freetier.toml` produces a name that collides with a pool
   entry, and a provision refuses it outright. Nor is there anything to add: the endpoint and the `api_key_ref` are the same ones the
   preset already uses, and the billing tier lives in the user's provider
   account, not in any config.

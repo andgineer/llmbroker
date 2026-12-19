@@ -10,7 +10,7 @@ from pathlib import Path
 import tomli_w
 
 from llmbroker.broker.merge import SyncSource, merge_model_list
-from llmbroker.models import DEFAULT_API, KeyInfo, LLMConfig, ModelList, SyncReport
+from llmbroker.models import DEFAULT_API, DEFAULT_PRESETS, KeyInfo, LLMConfig, ModelList, SyncReport
 from llmbroker.standalone.registry import read_model_list
 from llmbroker.util.atomic import write_atomic
 
@@ -39,6 +39,8 @@ def _entry_dict(cfg: LLMConfig) -> dict:
         entry["weight"] = cfg.weight
     if cfg.api != DEFAULT_API:
         entry["api"] = cfg.api
+    if cfg.presets != DEFAULT_PRESETS:
+        entry["presets"] = list(cfg.presets)
     return entry
 
 

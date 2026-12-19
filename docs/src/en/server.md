@@ -74,10 +74,11 @@ mine = LLMConfig(
 await registry.mirror([*await registry.load(), mine])
 ```
 
-This is a user-managed entry, so synchronization never removes or changes it. The
-model participates in normal pool selection and can be used after another model
-fails. To call a model only by name, configure it as a [direct
-model](direct.md); direct configurations are not stored in the registry.
+Synchronization preserves this user-managed entry. By default it participates
+in balanced only. To share it with fast, set `presets=("balanced", "fast")`
+on the same `LLMConfig`. Keep a single row for the endpoint so both
+[views](usage.md#presets) share capacity and history. For a model reached
+only by name, use a [direct model](direct.md) outside the registry.
 
 ### Populating the database during deployment {#sync}
 

@@ -600,12 +600,9 @@ own — diverging copies would flip-flop it in a cluster.
 
 **Blocks:** a switch that freezes the model list while the process keeps serving
 from it; pinning the fetch to the installed version's tag.
-**Why:** a pinned free-tier model list decays, because providers retire free
-endpoints without notice. What such a switch appears to protect against — an
-unreviewed change to the list — is bounded on the curation side, where an entry is
-removed only once its endpoint is gone
-([`a-sync-mirrors-what-a-sync-wrote`](#a-sync-mirrors-what-a-sync-wrote)), and what
-it buys is a pool that decays to nothing. Pinning to a tag would mean a preset fix
+**Why:** providers retire free endpoints without notice. The
+[curation rules](freetier-providers.md#curation-rules-for-adding-and-removing-entries)
+govern each free-tier generation. Pinning to a tag would mean a preset fix
 reaches nobody until a release of llmbroker, which is the problem the refresh
 exists to remove. The accepted cost: the catalog's default branch is live
 configuration everywhere, bounded by requiring `https://` endpoints in a fetched
@@ -737,10 +734,9 @@ installation whose only key belonged to a removed provider ends with a dead pool
 either way — if the endpoint is genuinely gone, keeping its entry yields a pool
 that fails every call rather than one that reports itself empty. So the only case
 the court really protected against was *our own curation mistake*, and that is
-cheaper to prevent where curation happens: an entry leaves the curated list only
-when its endpoint is gone or its free tier ended, never for being weak or
-redundant, and a model not worth routing to gets the lowest weight instead
-([`freetier-providers.md`](freetier-providers.md)). What stays in the library is
+cheaper to prevent where curation happens, under the
+[removal rules](freetier-providers.md#curation-rules-for-adding-and-removing-entries).
+What stays in the library is
 the protection that is not a judgement: a sync never touches an entry it did not
 write (invariant 22), and a result with no entries over a registry that has some
 is refused.
@@ -1010,6 +1006,22 @@ matters.
 **Accepted cost:** a caller's second key waits for the slow clock instead of taking
 effect at once, and an installation whose secrets store cannot list what it holds
 is measured on its shared keys alone.
+
+### presets-are-views-of-one-pool
+
+**Decision.** Represent a preference for speed or quality by the models eligible
+for a call in the same installation. Keep one identity for an endpoint across
+views. See [selection](rules/selection.md#routing-views).
+
+**Rejected alternatives.** Separate brokers could share the journal, but each
+would reserve its own slots and rediscover failures independently. Giving each
+view a separate store also splits ratings for the same model and task. Syncing
+several independent lists into one registry would let each refresh remove
+the others' entries.
+
+**Accepted cost.** A single catalog must describe overlaps and refresh all views
+together. A specialist may have fewer providers and exhaust while another view
+still works. A silent fallback would undo the choice the caller made.
 
 ### the-broker-is-the-installation-a-caller-is-a-scope
 

@@ -25,15 +25,14 @@ The command prints a `.env` template for the selected model list. Each variable
 is preceded by a link for obtaining the key:
 
 ```
-# OPENROUTER_API_KEY — Create a free API key at [openrouter](https://openrouter.ai/keys).
+# OPENROUTER_API_KEY — Create a free API key at [openrouter](https://openrouter.ai/keys). NVIDIA logs requests to this free endpoint. Avoid confidential or personal data.
 OPENROUTER_API_KEY=
 ```
 
-The list name is the command's only argument. Its behavior does not depend on
-whether a local registry exists or the broker uses a database. The available
-list is:
-
-- `freetier` — free API endpoints from Groq, OpenRouter, Gemini, and Z.AI.
+`freetier` names the maintained list. Both commands default to the `balanced`
+[preset](usage.md#presets). Use `llmbroker env freetier --preset fast` or
+`llmbroker env freetier --preset quality` to print just the keys that view uses.
+This works with a local registry or a database.
 
 Obtain the keys from the providers and add them to the file. The broker reads
 `.env` from the working directory automatically. An environment variable takes
@@ -44,10 +43,12 @@ storage options.
 
 ```bash
 llmbroker list
+llmbroker list --preset quality
 ```
 
 The command makes no changes and prints one model per line. A `pool` line
-describes a model in the shared pool. A `direct` line describes a paid model that
+describes a model in the selected view. All views show the same paid lines.
+A `direct` line describes a paid model that
 can be called directly. The remaining fields are its stable alias, provider ID,
 model ID, `base_url`, and `api_key_ref`.
 

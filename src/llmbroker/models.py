@@ -25,6 +25,24 @@ RESERVED_BODY_KEYS = frozenset({"model", "messages", "stream", "stream_options",
 # Here rather than beside the wires: they import this module, and a config validates its api.
 PROVIDER_APIS = frozenset({"chat", "responses"})
 DEFAULT_API = "chat"
+PRESETS = ("balanced", "fast", "quality")
+DEFAULT_PRESETS = ("balanced",)
+
+
+def check_preset(preset: str) -> str:
+    """Reject an unknown routing view before it can fall through to another."""
+    if preset not in PRESETS:
+        raise ValueError(f"unknown preset {preset!r}, choose one of {', '.join(PRESETS)}")
+    return preset
+
+
+def model_presets(raw: object) -> tuple[str, ...]:
+    """Validate membership, normalizing order so a reorder is a no-op at sync."""
+    if not isinstance(raw, (list, tuple)) or not raw:
+        raise ValueError("presets must be a nonempty list of routing views")
+    for value in raw:
+        check_preset(value)
+    return tuple(name for name in PRESETS if name in raw)
 
 
 def check_api(api: object) -> None:
@@ -141,9 +159,11 @@ class LLMConfig:
     # own parameters. Out of the hash: a mapping is not hashable, and identity is the name.
     tool_params: Mapping[str, object] = field(default_factory=dict, hash=False)
     api: str = DEFAULT_API
+    presets: tuple[str, ...] = DEFAULT_PRESETS
 
     def __post_init__(self) -> None:
         check_api(self.api)
+        object.__setattr__(self, "presets", model_presets(self.presets))
         check_request_params(self.tool_params)
         object.__setattr__(self, "tool_params", dict(self.tool_params))
 
@@ -184,6 +204,8 @@ class LLMConfig:
             metadata["tool_params"] = dict(self.tool_params)
         if self.api != DEFAULT_API:
             metadata["api"] = self.api
+        if self.presets != DEFAULT_PRESETS:
+            metadata["presets"] = list(self.presets)
         return metadata
 
     @classmethod
@@ -215,6 +237,7 @@ class LLMConfig:
             weight=_weight_from_metadata(metadata.get("weight"), name),
             tool_params=_tool_params_from_metadata(metadata.get("tool_params"), name),
             api=_api_from_metadata(metadata.get("api"), name),
+            presets=model_presets(metadata.get("presets", DEFAULT_PRESETS)),
         )
 
 
@@ -225,6 +248,13 @@ class ModelList:
 
     configs: list[LLMConfig] = field(default_factory=list)
     keys: dict[str, KeyInfo] = field(default_factory=dict)
+
+    def for_preset(self, preset: str) -> "ModelList":
+        """Only this view's models and the key help they need."""
+        check_preset(preset)
+        configs = [c for c in self.configs if preset in c.presets]
+        refs = {c.api_key_ref for c in configs}
+        return ModelList(configs, {k: v for k, v in self.keys.items() if k in refs})
 
 
 @dataclass(frozen=True, slots=True)

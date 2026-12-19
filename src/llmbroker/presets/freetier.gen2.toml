@@ -1,0 +1,76 @@
+# Curated free-tier LLM pool (all OpenAI-compatible).
+# Fill the api_key_ref env vars: `python -m llmbroker env freetier > .env`
+
+# Weight is a quality prior. Row order sets the CLI's onboarding order.
+# See specs/reference/freetier-providers.md for evidence and selection.
+
+[[llms]]
+name        = "groq-gpt-oss-120b"
+base_url    = "https://api.groq.com/openai/v1"
+model       = "openai/gpt-oss-120b"
+api_key_ref = "GROQ_API_KEY"
+weight      = 0.55
+presets     = ["balanced", "fast"]
+
+[[llms]]
+name        = "groq-gpt-oss-20b"
+base_url    = "https://api.groq.com/openai/v1"
+model       = "openai/gpt-oss-20b"
+api_key_ref = "GROQ_API_KEY"
+weight      = 0.44
+presets     = ["balanced", "fast"]
+
+[[llms]]
+name        = "openrouter-nemotron-3.5-super-vl"
+base_url    = "https://openrouter.ai/api/v1"
+model       = "nvidia/nemotron-3.5-super-vl:free"
+api_key_ref = "OPENROUTER_API_KEY"
+weight      = 0.72
+presets     = ["balanced"]
+
+[[llms]]
+name        = "google-gemini-3.5-flash-lite"
+base_url    = "https://generativelanguage.googleapis.com/v1beta/openai"
+model       = "gemini-3.5-flash-lite"
+api_key_ref = "GEMINI_API_KEY"
+weight      = 0.75
+presets     = ["balanced", "fast", "quality"]
+
+[[llms]]
+name        = "google-gemini-3.1-flash-lite"
+base_url    = "https://generativelanguage.googleapis.com/v1beta/openai"
+model       = "gemini-3.1-flash-lite"
+api_key_ref = "GEMINI_API_KEY"
+weight      = 0.65
+presets     = ["balanced", "fast"]
+
+[[llms]]
+name        = "openrouter-nemotron-3-ultra"
+base_url    = "https://openrouter.ai/api/v1"
+model       = "nvidia/nemotron-3-ultra-550b-a55b:free"
+api_key_ref = "OPENROUTER_API_KEY"
+weight      = 0.72
+presets     = ["quality"]
+
+[[llms]]
+name        = "google-gemini-3.6-flash"
+base_url    = "https://generativelanguage.googleapis.com/v1beta/openai"
+model       = "gemini-3.6-flash"
+api_key_ref = "GEMINI_API_KEY"
+weight      = 0.83
+presets     = ["quality"]
+
+[keys.GROQ_API_KEY]
+effort = "signup"
+value  = "good"
+help   = "Create a free API key at [groq](https://console.groq.com/keys) (sign in, then New API Key). Groq may retain some requests for reliability or abuse review. Check your organization's data controls."
+
+[keys.OPENROUTER_API_KEY]
+effort = "signup"
+value  = "high"
+help   = "Create a free API key at [openrouter](https://openrouter.ai/keys). Free upstreams can collect prompts and responses. Check provider data policies and your privacy settings before sending sensitive data."
+
+[keys.GEMINI_API_KEY]
+effort = "oauth"
+value  = "high"
+help   = "Create a free API key at [aistudio](https://aistudio.google.com/apikey) (Google AI Studio). Google may use free-tier prompts and responses to improve its products. Check the terms for your region."

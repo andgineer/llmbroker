@@ -1296,8 +1296,9 @@ def test_the_selection_window_survives_the_post_exhaustion_retry():
         async def ensure_pool() -> None:
             return None
 
-        async def on_exhausted(_exc, ring) -> bool:
+        async def on_exhausted(_exc, ring, preset) -> bool:
             assert ring is caller._ring
+            assert preset == "quality"
             return True
 
         caller = AsyncLLMs(
@@ -1313,7 +1314,7 @@ def test_the_selection_window_survives_the_post_exhaustion_retry():
             own_stream=lambda stream: None,
             release_stream=lambda stream: None,
         )
-        handle = caller.stream("hi", fastest_of=2, stream_selection_window=0.25)
+        handle = caller.stream("hi", preset="quality", fastest_of=2, stream_selection_window=0.25)
         return [d async for d in handle], router.windows
 
     assert asyncio.run(run()) == (["after-rebuild"], [0.25])

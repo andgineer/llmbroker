@@ -274,7 +274,7 @@ async def test_a_throttled_fetch_falls_back_to_the_cached_copy(
     last saw."""
     cache = llmbroker_home / "presets"
     cache.mkdir(parents=True, exist_ok=True)
-    (cache / "freetier.toml").write_text(_GROWN)
+    (cache / "freetier.gen2.toml").write_text(_GROWN)
 
     def _throttled(*_args, **_kwargs):
         raise urllib.error.HTTPError("https://x", 429, "Too Many Requests", {}, None)  # type: ignore[arg-type]
@@ -317,7 +317,7 @@ async def test_the_cache_still_wins_over_the_bundled_copy(
     upstream is newer than what its wheel was built with."""
     cache = llmbroker_home / "presets"
     cache.mkdir(parents=True, exist_ok=True)
-    (cache / "freetier.toml").write_text(_GROWN)
+    (cache / "freetier.gen2.toml").write_text(_GROWN)
     broker = _broker(tmp_path)
     try:
         await broker.ensure_pool()
@@ -334,7 +334,7 @@ async def test_a_successful_fetch_fills_the_cache(tmp_path, fetches, llmbroker_h
         await _settle(broker)
     finally:
         await broker.aclose()
-    assert (llmbroker_home / "presets" / "freetier.toml").read_text() == _PRESET
+    assert (llmbroker_home / "presets" / "freetier.gen2.toml").read_text() == _PRESET
 
 
 async def test_aclose_cancels_a_refresh_in_flight(tmp_path):

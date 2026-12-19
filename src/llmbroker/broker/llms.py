@@ -3,6 +3,7 @@ journal rows carry and the keys it may pay with. Built by the broker only."""
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping
+from copy import copy
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
@@ -22,7 +23,9 @@ from llmbroker.models import (
     CallStatus,
     LLMConfig,
     LLMStats,
+    PoolSnapshot,
     check_limit,
+    check_preset,
     check_score,
     to_utc,
 )
@@ -56,11 +59,12 @@ class AsyncLLMs:
         learner: Learner | None,
         ensure_pool: Callable[[], Awaitable[None]],
         tick: Callable[[], None],
-        on_exhausted: Callable[[NoLLMAvailableError, KeyRing], Awaitable[bool]],
+        on_exhausted: Callable[[NoLLMAvailableError, KeyRing, str], Awaitable[bool]],
         own_stream: Callable[[StreamHandle], None],
         release_stream: Callable[[StreamHandle], None],
     ) -> None:
         self._ring = ring
+        self._preset = "balanced"
         self._router = router
         self._catalog = catalog
         self._pool_view = pool_view
@@ -71,6 +75,12 @@ class AsyncLLMs:
         self._on_exhausted = on_exhausted
         self._own_stream = own_stream
         self._release_stream = release_stream
+
+    def for_preset(self, preset: str) -> "AsyncLLMs":
+        """A routing view sharing this caller's credentials, journal and live slots."""
+        view = copy(self)
+        view._preset = check_preset(preset)  # noqa: SLF001 - same class, fresh view
+        return view
 
     @property
     def scope(self) -> str | None:
@@ -85,6 +95,7 @@ class AsyncLLMs:
         self,
         prompt: str,
         *,
+        preset: str | None = None,
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -94,6 +105,7 @@ class AsyncLLMs:
     ) -> AsyncResult:
         return await self.chat(
             [{"role": "user", "content": prompt}],
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             wait=wait,
@@ -107,6 +119,7 @@ class AsyncLLMs:
         messages: list[dict],
         *,
         tools: list[dict] | None = None,
+        preset: str | None = None,
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -114,12 +127,14 @@ class AsyncLLMs:
         parallel_recovery: bool = True,
         response_format: dict | None = None,
     ) -> AsyncResult:
+        preset = self._preset if preset is None else check_preset(preset)
         await self._ensure_pool()
         try:
             return await self._router.chat(
                 self._ring,
                 messages,
                 tools=tools,
+                preset=preset,
                 operation=operation,
                 trace_id=trace_id,
                 wait=wait,
@@ -128,7 +143,7 @@ class AsyncLLMs:
                 response_format=response_format,
             )
         except NoLLMAvailableError as exc:
-            if not await self._on_exhausted(exc, self._ring):
+            if not await self._on_exhausted(exc, self._ring, preset):
                 raise
         # The ports were re-read inside this request, so it may as well have the
         # answer. ``wait=0``: a second pass may not spend the budget twice.
@@ -136,6 +151,7 @@ class AsyncLLMs:
             self._ring,
             messages,
             tools=tools,
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             wait=0,
@@ -148,6 +164,7 @@ class AsyncLLMs:
         self,
         prompt: str,
         *,
+        preset: str | None = None,
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -164,6 +181,7 @@ class AsyncLLMs:
                 self._start_stream,
                 receipt,
                 prompt,
+                preset=self._preset if preset is None else check_preset(preset),
                 operation=operation,
                 trace_id=trace_id,
                 wait=wait,
@@ -189,6 +207,7 @@ class AsyncLLMs:
         receipt: CallReceipt,
         prompt: str,
         *,
+        preset: str,
         operation: str | None,
         trace_id: str | None,
         wait: float | None,
@@ -203,6 +222,7 @@ class AsyncLLMs:
             self._ring,
             messages,
             receipt,
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             wait=wait,
@@ -210,7 +230,7 @@ class AsyncLLMs:
             parallel_recovery=parallel_recovery,
             response_format=response_format,
             stream_selection_window=stream_selection_window,
-            _on_exhausted=lambda exc: self._on_exhausted(exc, self._ring),
+            _on_exhausted=lambda exc: self._on_exhausted(exc, self._ring, preset),
         )
 
     # ------------------------------------------------------------------
@@ -275,11 +295,16 @@ class AsyncLLMs:
 
     async def get(self, name: str) -> AsyncLLM:
         await self._ensure_pool()
-        return self._pool_view.get(name)
+        return self._pool_view.get(name, self._preset)
 
     async def count(self) -> int:
         await self._ensure_pool()
-        return self._pool_view.count()
+        return self._pool_view.count(self._preset)
+
+    async def snapshot(self) -> PoolSnapshot:
+        """Models and provider coverage for this preset, across all credentials."""
+        await self._ensure_pool()
+        return await self._pool_view.snapshot(self._preset)
 
     async def record_quality(
         self,

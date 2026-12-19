@@ -62,8 +62,9 @@ it. Batch 3 of provider-apis did that by hand, in throwaway venvs.
 5. File-level notice: log it wherever a file is parsed for use, meaning `_catalog_targets`
    for the paid catalog and the model-list read in the refresher and sync. Not on the
    key-help read.
-6. If freetier needs notices, the same applies: it moves to generation 2. Do it in this
-   batch, so the pool reader carries file-level notices from this release on.
+6. For free-tier notices use the next unused generation. Generation 2 carries
+   [routing views](freetier-speed.md), so a release adding notices after that
+   needs generation 3. Keep both earlier files current for their readers.
 
 Gate: `invoke pre`, `invoke test`.
 

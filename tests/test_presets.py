@@ -155,7 +155,7 @@ def test_a_successful_fetch_overwrites_the_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(presets, "fetch_preset_text", lambda _name: "fresh")
     _cached(tmp_path, "freetier", "stale")
     assert PresetSource(tmp_path).text("freetier") == "fresh"
-    assert (tmp_path / "presets" / "freetier.toml").read_text() == "fresh"
+    assert (tmp_path / "presets" / "freetier.gen2.toml").read_text() == "fresh"
 
 
 def test_a_failed_fetch_falls_back_to_the_cache(tmp_path, offline):

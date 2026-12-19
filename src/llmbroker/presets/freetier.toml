@@ -1,9 +1,8 @@
 # Curated free-tier LLM pool (all OpenAI-compatible).
 # Fill the api_key_ref env vars: `python -m llmbroker env freetier > .env`
-#
-# `weight` is the curated prior on the quality rating each entry is expected to earn
-# (0..1, mandatory on every row) — row order carries no priority. See the rubric in
-# specs/reference/freetier-providers.md.
+
+# Weight is a quality prior. Row order sets the CLI's onboarding order.
+# See specs/reference/freetier-providers.md for evidence and selection.
 
 [[llms]]
 name        = "groq-gpt-oss-120b"
@@ -12,21 +11,19 @@ model       = "openai/gpt-oss-120b"
 api_key_ref = "GROQ_API_KEY"
 weight      = 0.55
 
-# Two OpenRouter entries on purpose: they resolve to different upstreams (Nvidia,
-# Particle AI), so a key held alone still has somewhere to fail over to.
 [[llms]]
-name        = "openrouter-nemotron-3-ultra"
-base_url    = "https://openrouter.ai/api/v1"
-model       = "nvidia/nemotron-3-ultra-550b-a55b:free"
-api_key_ref = "OPENROUTER_API_KEY"
-weight      = 0.72
+name        = "groq-gpt-oss-20b"
+base_url    = "https://api.groq.com/openai/v1"
+model       = "openai/gpt-oss-20b"
+api_key_ref = "GROQ_API_KEY"
+weight      = 0.44
 
 [[llms]]
-name        = "openrouter-particle-1"
+name        = "openrouter-nemotron-3.5-super-vl"
 base_url    = "https://openrouter.ai/api/v1"
-model       = "particle-ai/particle-1:free"
+model       = "nvidia/nemotron-3.5-super-vl:free"
 api_key_ref = "OPENROUTER_API_KEY"
-weight      = 0.6
+weight      = 0.72
 
 [[llms]]
 name        = "google-gemini-3.5-flash-lite"
@@ -36,33 +33,36 @@ api_key_ref = "GEMINI_API_KEY"
 weight      = 0.75
 
 [[llms]]
+name        = "google-gemini-3.1-flash-lite"
+base_url    = "https://generativelanguage.googleapis.com/v1beta/openai"
+model       = "gemini-3.1-flash-lite"
+api_key_ref = "GEMINI_API_KEY"
+weight      = 0.65
+
+# Low-weight fallback for flat installations using only this key.
+[[llms]]
 name        = "zai-glm-4.7-flash"
 base_url    = "https://api.z.ai/api/paas/v4"
 model       = "glm-4.7-flash"
 api_key_ref = "ZAI_API_KEY"
-# Floor: it answered 1 request in 8 when measured. Kept, because a pool holding
-# only this key is still a pool. See specs/reference/freetier-providers.md.
 weight      = 0.1
 
-# Per-provider onboarding: how to get the key, how hard it is (effort), and how
-# good the model it unlocks is (value). See specs/reference/freetier-providers.md
-# for the taxonomies and the sources behind these numbers.
 [keys.GROQ_API_KEY]
 effort = "signup"
 value  = "good"
-help   = "Create a free API key at [groq](https://console.groq.com/keys) (sign in, then New API Key)."
+help   = "Create a free API key at [groq](https://console.groq.com/keys) (sign in, then New API Key). Groq may retain some requests for reliability or abuse review. Check your organization's data controls."
 
 [keys.OPENROUTER_API_KEY]
 effort = "signup"
 value  = "high"
-help   = "Create a free API key at [openrouter](https://openrouter.ai/keys)."
+help   = "Create a free API key at [openrouter](https://openrouter.ai/keys). Free upstreams can collect prompts and responses. Check provider data policies and your privacy settings before sending sensitive data."
 
 [keys.GEMINI_API_KEY]
 effort = "oauth"
 value  = "high"
-help   = "Create a free API key at [aistudio](https://aistudio.google.com/apikey) (Google AI Studio)."
+help   = "Create a free API key at [aistudio](https://aistudio.google.com/apikey) (Google AI Studio). Google may use free-tier prompts and responses to improve its products. Check the terms for your region."
 
 [keys.ZAI_API_KEY]
 effort = "signup"
 value  = "good"
-help   = "Create a free API key at [z.ai](https://z.ai/manage-apikey/apikey-list) (register with an email, no card)."
+help   = "Create a free API key at [z.ai](https://z.ai/manage-apikey/apikey-list) (register with an email, no card). API content may be processed for safety, abuse prevention or troubleshooting. Check the API data terms before sending sensitive data."

@@ -1,0 +1,10 @@
+name,api_key_ref,capacity,median_s,reference_s,GPQA Diamond,HLE,AA-LCR
+google-gemini-3.5-flash-lite,GEMINI_API_KEY,gemini-3.5-flash-lite,7.6045,7.6045,83.8,18.8,76
+openrouter-nemotron-3.5-super-vl,OPENROUTER_API_KEY,NVIDIA,21.516,7.6045,89.52,30.7,69
+google-gemini-3.1-flash-lite,GEMINI_API_KEY,gemini-3.1-flash-lite,3.2645,7.6045,81.1,17.2,74.3
+groq-gpt-oss-120b,GROQ_API_KEY,gpt-oss-120b,1.549,1.387,78.2,19.6,52
+google-gemini-3.6-flash,GEMINI_API_KEY,gemini-3.6-flash,37.926,7.6045,92.8,40.8,80
+google-gemma-4-26b-a4b-it,GEMINI_API_KEY,gemma-4-26b-a4b-it,42.255,7.6045,79.2,19.3,65.7
+groq-gpt-oss-20b,GROQ_API_KEY,gpt-oss-20b,0.6758162915939465,1.2495667500188574,68.8,11,34.7
+openrouter-nemotron-3-nano-omni,OPENROUTER_API_KEY,NVIDIA,45.1115,7.6045,46.9,4.8,39.7
+openrouter-nemotron-3-ultra,OPENROUTER_API_KEY,NVIDIA,32.222,7.6045,86.7,28.4,79.3

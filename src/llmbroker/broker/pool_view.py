@@ -18,7 +18,7 @@ class PoolView:
         pool: LLMPool,
         metrics_source: MetricsSource,
         *,
-        health: Callable[[], PoolHealth],
+        health: Callable[[str], PoolHealth],
         direct_missing_keys: Callable[[], tuple[PendingKey, ...]],
         direct_unresolved: Callable[[], Mapping[str, str]],
         payable: Callable[[], frozenset[str]],
@@ -30,19 +30,19 @@ class PoolView:
         self._direct_unresolved = direct_unresolved
         self._payable = payable
 
-    def get(self, name: str) -> AsyncLLM:
-        if name not in self._pool:
+    def get(self, name: str, preset: str) -> AsyncLLM:
+        if name not in self._pool or preset not in self._pool.config(name).presets:
             raise KeyError(name)
         return AsyncLLM(name, self._pool.config(name), self._pool, self._metrics_source)
 
-    def count(self) -> int:
-        return len(self._pool)
+    def count(self, preset: str) -> int:
+        return len(self._pool.members(preset))
 
-    async def snapshot(self) -> PoolSnapshot:
+    async def snapshot(self, preset: str) -> PoolSnapshot:
         metrics_map = await self._metrics_source()
         payable = self._payable()
         result: dict[str, LLMSnapshot] = {}
-        for name, cfg in self._pool.configs.items():
+        for name, cfg in self._pool.members(preset).items():
             result[name] = LLMSnapshot(
                 config=cfg,
                 disabled=self._pool.is_disabled(name),
@@ -53,7 +53,7 @@ class PoolView:
             )
         return PoolSnapshot(
             result,
-            self._health(),
+            self._health(preset),
             self._direct_missing_keys(),
             self._direct_unresolved(),
         )

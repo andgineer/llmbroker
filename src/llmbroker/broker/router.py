@@ -109,6 +109,7 @@ class Router:
         ring: KeyRing,
         prompt: str,
         *,
+        preset: str = "balanced",
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -119,6 +120,7 @@ class Router:
         return await self.chat(
             ring,
             [{"role": "user", "content": prompt}],
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             wait=wait,
@@ -133,6 +135,7 @@ class Router:
         messages: list[dict],
         *,
         tools: list[dict] | None = None,
+        preset: str = "balanced",
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -149,6 +152,7 @@ class Router:
                 response_format=response_format,
             ),
             ring=ring,
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             wait=wait,
@@ -164,6 +168,7 @@ class Router:
         attempt: Callable[..., AsyncGenerator[_Produced, None]],
         *,
         ring: KeyRing,
+        preset: str = "balanced",
         operation: str | None,
         trace_id: str | None,
         wait: float | None,
@@ -182,6 +187,7 @@ class Router:
         call = _Call(
             attempt=attempt,
             ring=ring,
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             answer_deadline=answer_deadline,
@@ -189,7 +195,7 @@ class Router:
             recovery_width=2 if parallel_recovery else 1,
         )
         while True:
-            payable = await self._payable(ring)
+            payable = await self._payable(ring, preset)
             configs = await self._acquire(call, queue_deadline, payable)
             lanes = [self._open(call, config) for config in configs]
             winner = await (
@@ -210,8 +216,8 @@ class Router:
                 self._expired(call, payable, timeout_message)
             # Every lane failed without answering ⇒ loop to the next free LLM.
 
-    async def _payable(self, ring: KeyRing) -> frozenset[str]:
-        return await ring.payable(c.api_key_ref for c in self._pool.configs.values())
+    async def _payable(self, ring: KeyRing, preset: str) -> frozenset[str]:
+        return await ring.payable(c.api_key_ref for c in self._pool.members(preset).values())
 
     async def _acquire(
         self,
@@ -232,6 +238,7 @@ class Router:
                     call.client_failed | (call.attempted if eligible_names is not None else set()),
                 ),
                 answer_deadline=call.answer_deadline,
+                preset=call.preset,
                 eligible_names=eligible_names,
             )
         except NoLLMAvailableError as exc:
@@ -250,7 +257,11 @@ class Router:
         raise NoLLMAvailableError(
             message,
             reason="timeout",
-            retry_at=self._pool.retry_at(payable, exclude=frozenset(call.client_failed)),
+            retry_at=self._pool.retry_at(
+                payable,
+                exclude=frozenset(call.client_failed),
+                preset=call.preset,
+            ),
         )
 
     def _produce(
@@ -330,13 +341,14 @@ class Router:
         if needed <= 0:
             return []
         configs = await self._pool.take_free(
-            payable=await self._payable(call.ring),
+            payable=await self._payable(call.ring, call.preset),
             width=needed,
             operation=call.operation,
             exclude=tried
             | call.client_failed
             | (call.attempted if eligible_names is not None else set()),
             answer_deadline=call.answer_deadline,
+            preset=call.preset,
             eligible_names=eligible_names,
             still_needed=still_needed,
         )
@@ -644,13 +656,13 @@ class Router:
     # Streaming
     # ------------------------------------------------------------------
 
-    def _stream_backend(self) -> StreamBackend:
+    def _stream_backend(self, preset: str) -> StreamBackend:
         """Expose the small service boundary used by the streaming modules."""
         return StreamBackend(
-            configs=lambda: self._pool.configs,
-            payable=self._payable,
+            configs=partial(self._pool.members, preset),
+            payable=partial(self._payable, preset=preset),
             acquire=self._acquire,
-            retry_at=self._pool.retry_at,
+            retry_at=partial(self._pool.retry_at, preset=preset),
             produce=self._produce,
             untried=self._untried,
             publish=self._publish,
@@ -679,6 +691,7 @@ class Router:
         messages: list[dict],
         receipt: CallReceipt,
         *,
+        preset: str = "balanced",
         operation: str | None = None,
         trace_id: str | None = None,
         wait: float | None = None,
@@ -692,10 +705,11 @@ class Router:
         _check_lanes(fastest_of, parallel_recovery)
         _check_window(stream_selection_window)
         return _RoutedStream(
-            self._stream_backend(),
+            self._stream_backend(preset),
             ring,
             messages,
             receipt,
+            preset=preset,
             operation=operation,
             trace_id=trace_id,
             wait=wait,

@@ -9,15 +9,15 @@ rules this file elaborates are in [`../invariants.md`](../invariants.md).
 
 ### Preset distribution
 
-Curated LLM lists ship in the wheel and are also fetched over HTTPS from the
-repository's default branch, so a list update is a plain commit independent of
-any package version.
+Curated LLM lists ship in the wheel. On refresh, installed readers fetch from
+GitHub `main` over HTTPS. Changes there reach those readers on their next
+successful refresh without any package release.
 
-**A release reads each curated file at a generation fixed in its code.** A change
-that an older release would misread goes into a new generation's file. An older
-generation's file keeps receiving every change its readers read correctly, so
-installed releases keep moving to current models
-([`decisions.md`](../decisions.md#a-curated-file-per-reader-generation)).
+**A release reads each curated file at a generation fixed in its code.**
+Refresh every supported generation together. Each file receives up-to-date
+models, endpoints and key guidance in the format its readers understand.
+A model that requires a new API can only go to readers that can call it.
+See [the generation decision](../decisions.md#a-curated-file-per-reader-generation).
 
 **The bundled copy is a floor, never a source.** The lookup order is fetch, then
 the machine's cached copy, then the copy in the wheel; only when all three are
@@ -58,17 +58,16 @@ The one read that decides nothing an installation runs on — key help,
 on every rebuild that finds a key missing, and a warning there would name a model
 list the installation is not running on.
 
-Presets are curated, multi-provider free-tier pools only. A paid-tier preset
-defeats the point — anyone willing to pay uses one good model directly — and a
-single-provider preset defeats it too, since the pool's resilience comes from
-spilling onto other providers when one is rate-limited. Presets are not
-task-specialized or quality-ranked: one genuinely useful model per provider,
-not several ranked ones.
+**One sync installs the union of the free routing views.** `freetier` names
+the list. A row's `presets` names every view it belongs to. An omitted list
+means balanced only. Unknown or empty memberships are invalid. The selection
+policy and evidence live in the [provider reference](../freetier-providers.md#selecting-the-three-views).
 
-When curation replaces a model with a strictly better sibling from the same
-provider, the old entry is removed rather than left alongside the new one: the
-two usually share one provider quota. How the free-tier preset is kept current
-is in [`../freetier-providers.md`](../freetier-providers.md).
+Generation one has a flat pool. Its readers ignore membership and would
+route specialist models by default. See the [curation rules](../freetier-providers.md#curation-rules-for-adding-and-removing-entries).
+Generation separation protects downloads and caches. Upgrade all processes
+sharing a writable registry together because the installed registry is
+shared across reader generations.
 
 ### The pool is exactly the curated list
 
@@ -128,8 +127,8 @@ Two commands, and they are the two the mission asks for: the one irreducible
 admin act, and the one thing llmbroker cannot decide for a host.
 
 - **`env`** emits a `.env` skeleton of `api_key_ref` names, in declaration order,
-  each with its help text. It takes a curated preset name and nothing else, and
-  fetches that preset the same way a sync would — one form that works on every
+  each with its help text. It fetches the named curated list the same way
+  a sync would — one form that works on every
   backend, including an installation whose registry is a database and has no
   local list to read. Its output is a function of its argument alone: it never
   reads the environment of the process that runs it, since the file being
@@ -143,6 +142,9 @@ admin act, and the one thing llmbroker cannot decide for a host.
   ([`direct-by-name.md`](direct-by-name.md)). One model per line and no
   decoration, so a later filter is a projection of the same rows rather than a
   second formatter.
+
+Both commands accept `--preset` to select the free view, defaulting to balanced.
+The paid lines are independent of this choice.
 
 **No command writes a model list.** A list is filled by a sync, and a model
 reached by name is declared where the application that calls it is configured, so
@@ -239,10 +241,8 @@ makes repeated syncs converge instead of oscillating, and what lets concurrent
 nodes compute the same answer.
 
 **A removal reaches installations that can still call the entry**, including one
-whose only key is that provider's. That is why removal is bounded where the list
-is curated rather than here: an entry leaves the curated list only once it can no
-longer be called, and a model not worth routing to is given the lowest weight
-instead ([`../freetier-providers.md`](../freetier-providers.md)). An installation
+whose only key is that provider's. The [curation rules](../freetier-providers.md#curation-rules-for-adding-and-removing-entries)
+determine which entries may leave the list. An installation
 that must not follow our curation states its whole pool in a registry it fills
 itself, which is a different act from following a curation.
 
@@ -374,12 +374,9 @@ rebuild happens per process per day, not per request
    environment on every run, and a key that has just appeared is the reason a host
    calls one.
 4. **On pool exhaustion**, debounced, and only for a caller that is not already
-   holding every key the pool names. This is the reactive path: a key just stored
-   is what it exists to find, so a caller with the full set has nothing to look
-   for and the ports are left alone — its pool is exhausted for some other reason,
-   which no key would fix. An empty pool is not a full set: there the registry
-   itself is what needs re-reading. The debounce is what stops a pool that stays
-   exhausted under traffic from asking the ports on every call.
+   holding every key the selected view names. A missing key may just have been
+   stored. An empty view also warrants a registry read. Debouncing keeps a
+   view that stays exhausted from asking the ports on every call.
 
    **The call that carried the re-read takes the answer with it.** The re-read
    happens inside that request, so the caller has already paid its latency; leaving

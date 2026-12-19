@@ -93,7 +93,10 @@ for row in curated_paid():
 for provider in curated_providers():
     print(provider.id, provider.base_url, provider.api_key_ref)
 
-print(len(curated_pool().configs), "free models in the maintained list")
+print(len(curated_pool().configs), "free models in balanced")
+for preset in ("fast", "quality"):
+    view = curated_pool(preset=preset)
+    print(preset, [model.name for model in view.configs], list(view.keys))
 ```
 
 You can also configure a model that is not yet in the catalog, such as a newly

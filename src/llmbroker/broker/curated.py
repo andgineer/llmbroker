@@ -151,6 +151,6 @@ def curated_paid(*, home: str | Path | None = None) -> tuple[CuratedModel, ...]:
     return models_from(tomllib.loads(_catalog_text(PAID_CATALOG, home)))
 
 
-def curated_pool(*, home: str | Path | None = None) -> ModelList:
-    """The curated free model list, as a sync would read it."""
-    return parse_model_list(tomllib.loads(_catalog_text(POOL_PRESET, home)))
+def curated_pool(*, home: str | Path | None = None, preset: str = "balanced") -> ModelList:
+    """The models and key help of a free routing view from the local catalog."""
+    return parse_model_list(tomllib.loads(_catalog_text(POOL_PRESET, home))).for_preset(preset)

@@ -11,8 +11,8 @@ from pathlib import Path
 from llmbroker.broker.curated import models_from
 from llmbroker.broker.presets import PAID_CATALOG, POOL_PRESET, PRESET_NAME_RE, PresetSource
 from llmbroker.home import home_dir
-from llmbroker.models import KeyInfo, LLMConfig
-from llmbroker.standalone.registry import Registry, key_info_from_entry
+from llmbroker.models import PRESETS, KeyInfo, LLMConfig
+from llmbroker.standalone.registry import Registry, key_info_from_entry, parse_model_list
 
 
 async def _env_data(reg: Registry) -> tuple[list[LLMConfig], dict[str, KeyInfo]]:
@@ -50,7 +50,7 @@ def _cmd_env(args: argparse.Namespace) -> int:
 
     refs: list[str] = []
     for cfg in configs:
-        if cfg.api_key_ref and cfg.api_key_ref not in refs:
+        if args.view in cfg.presets and cfg.api_key_ref and cfg.api_key_ref not in refs:
             refs.append(cfg.api_key_ref)
 
     lines: list[str] = []
@@ -73,12 +73,10 @@ def _preset_data(name: str) -> dict | None:
         return None
 
 
-def _pool_lines(data: dict) -> list[str]:
+def _pool_lines(data: dict, view: str) -> list[str]:
     return [
-        f"pool {entry['name']} {entry.get('model', '')} {entry.get('base_url', '')}"
-        f" {entry.get('api_key_ref', '')}"
-        for entry in data.get("llms", [])
-        if isinstance(entry, dict) and entry.get("name")
+        f"pool {c.name} {c.model} {c.base_url} {c.api_key_ref}"
+        for c in parse_model_list(data).for_preset(view).configs
     ]
 
 
@@ -92,12 +90,17 @@ def _direct_lines(data: dict) -> list[str]:
     ]
 
 
-def _cmd_list(_args: argparse.Namespace) -> int:
+def _cmd_list(args: argparse.Namespace) -> int:
     pool = _preset_data(POOL_PRESET)
     paid = _preset_data(PAID_CATALOG)
     if pool is None or paid is None:
         return 1
-    print("\n".join([*_pool_lines(pool), *_direct_lines(paid)]))
+    try:
+        lines = _pool_lines(pool, args.view)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print("\n".join([*lines, *_direct_lines(paid)]))
     return 0
 
 
@@ -130,5 +133,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     list_p.set_defaults(func=_cmd_list)
 
+    for command in (env_p, list_p):
+        command.add_argument(
+            "--preset",
+            dest="view",
+            choices=PRESETS,
+            default="balanced",
+            help="routing view (default balanced)",
+        )
     args = parser.parse_args(argv)
     return args.func(args)

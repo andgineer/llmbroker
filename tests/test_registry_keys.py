@@ -94,7 +94,7 @@ def test_registry_satisfies_key_info_protocol(tmp_path):
 
 
 def test_shipped_freetier_preset_configs_load():
-    configs = asyncio.run(Registry("src/llmbroker/presets/freetier.toml").load())
+    configs = asyncio.run(Registry("src/llmbroker/presets/freetier.gen2.toml").load())
     assert configs
     assert all(c.model and c.api_key_ref and 0.0 < c.weight <= 1.0 for c in configs)
 
@@ -102,7 +102,7 @@ def test_shipped_freetier_preset_configs_load():
 def test_shipped_freetier_preset_key_info_extra_passthrough():
     """Every pooled key carries the onboarding metadata the curation rules require;
     the counts move with each catalog refresh, the passthrough does not."""
-    registry = Registry("src/llmbroker/presets/freetier.toml")
+    registry = Registry("src/llmbroker/presets/freetier.gen2.toml")
     configs = asyncio.run(registry.load())
     info = asyncio.run(registry.key_info())
     assert {c.api_key_ref for c in configs} == set(info)
@@ -133,7 +133,7 @@ help = "curated K2 help"
 
 
 def _cache_the_curated_list(home, text=_CURATED):
-    path = home / "presets" / "freetier.toml"
+    path = home / "presets" / "freetier.gen2.toml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
 
