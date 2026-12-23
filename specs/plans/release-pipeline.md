@@ -42,3 +42,33 @@ that `primary-build` uploads the Allure results artifact.
 `. ./activate.sh`, `invoke pre`, `invoke test` (both passes). GitHub Actions cannot be run
 locally: validate the YAML and state in the handover what is unverified — the first tagged
 release after the change is the real check. No version bump, no commit.
+
+## Handover
+
+- **CI and report deployment.** `primary-build` runs pytest with Allure and uploads
+  its results on non-cancelled pushes, including failed tests. The upload is best
+  effort. The report workflow runs after CI completes, uses the triggering commit
+  and run's artifact, and shares the `github-pages` concurrency group with docs.
+  The deployment accepts artifacts from pushes to this repository. A failure
+  loading the Pages branch stops the report deployment to protect existing history.
+- **Report history.** Allure uses a per-workflow run number for report directories.
+  New reports use `builds/tests/runs` to avoid collisions with existing reports.
+  The first deployment seeds its trend history from the existing site and the
+  original report landing page points to the latest report. The Pages action
+  moved to v4 after workflow lint flagged v3's retired runner runtime.
+- **Hosts.** A read of each host's default-branch workflows confirmed that all
+  three still share `github-pages` between CI and docs. The dinary and echo-words
+  publishers now trigger on CI completion and check for a semver tag. They can
+  publish after a failed or cancelled run because their publish conditions use
+  only the tag check. Lexiflux's Docker Hub workflow requires successful CI,
+  so a Pages collision can still suppress an image release there. Host changes
+  are outside this plan.
+- **Local gate.** `invoke pre` passed. `invoke test` passed with 2,031 tests on
+  the native clock and 1,540 on the coarse clock with 491 Docker cases deselected.
+  Both passes had zero failures, errors, or skips. The regression tests failed
+  before the fix and passed afterward. `actionlint` passed on all workflows.
+  Smoke checks covered Allure result generation, report history seeding, and the
+  report landing page. The plan's workflow-only scope excludes `invoke downstream`.
+- **GitHub verification.** The working tree requires a GitHub Actions run to
+  verify artifact transfer and the Pages push. The first tagged release after
+  the change will verify PyPI publishing against the independent CI conclusion.

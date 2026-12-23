@@ -59,12 +59,9 @@ jobs:
       if: matrix.platform != env.PRIMARY_PLATFORM || matrix.python-version != env.PRIMARY_PYTHON_VERSION
       run: ${{ env.PYTEST_CMD }} -m "not docker"
 
-# Build with publishing Allure report, coverage report
+  # Collect Allure results and publish coverage.
   primary-build:
     runs-on: ubuntu-latest
-    concurrency:
-      group: github-pages
-      cancel-in-progress: false
 
     steps:
     - uses: actions/checkout@v4
@@ -84,31 +81,14 @@ jobs:
     - name: Test with pytest and Allure report
       run: "${{ env.PYTEST_CMD }} --alluredir=./allure-results"
 
-    - name: Load Allure test report history
-      uses: actions/checkout@v4
-      if: always()
+    - name: Upload Allure results
+      uses: actions/upload-artifact@v4
+      if: ${{ !cancelled() && github.event_name == 'push' }}
       continue-on-error: true
       with:
-        ref: gh-pages
-        path: gh-pages-dir
-
-    - name: Generate Allure test report
-      uses: andgineer/allure-report@v3.6
-      id: allure-report
-      if: always()
-      with:
-        allure-results: allure-results
-        website: gh-pages-dir
-        reports-site-path: builds/tests
-
-    - name: Publish Allure test report
-      uses: peaceiris/actions-gh-pages@v3
-      if: ${{ always() && (steps.allure-report.outcome == 'success') }}
-      with:
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-        publish_branch: gh-pages
-        publish_dir: ${{ steps.allure-report.outputs.reports-site }}
-        destination_dir: ${{ steps.allure-report.outputs.reports-site-path }}
+        name: allure-results
+        path: allure-results
+        overwrite: true
 
     - name: Coverage comment
       id: coverage_comment
