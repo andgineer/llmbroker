@@ -31,14 +31,33 @@ it. Batch 3 of provider-apis did that by hand, in throwaway venvs.
 
    A file-level `[notice] upgrade = "..."` is logged at warning level on every read for use.
    It covers the free-tier pool, whose entries are never named by a caller.
-2. **A generation's file is checked against its readers before it is pushed.**
+2. **A generation's file is checked against its released readers before it is pushed.**
+   A new generation is tested with its first reader in the working tree.
 3. **A generation is retired only by notice.** Its file gets a file-level notice and keeps
    its last working lines. When its last model stops working, keep the final notice at the published URL.
    Deleting it would make a refresh fall back to the stale cache or bundled file.
 
 ## Work order
 
-### Batch 1 — the reader
+### Batch 1 — the compatibility check
+
+1. In `tasks.py`, add `invoke catalog-compat`. For every generation with a released reader:
+   - install the newest PyPI release that reads that generation into a throwaway venv,
+     using a table in `tasks.py` from generation to release;
+   - stage the candidate file under its generation filename in a clean temporary home and
+     load it through that release's `curated_paid()` / `curated_pool()`;
+   - check the expected aliases and targets and report them. A file that fails to load or
+     a silently skipped row must fail the check.
+
+   The task makes no provider calls.
+2. Tell the paid and free-tier refresh prompts to update every live generation in one
+   pass and run `invoke catalog-compat` before pushing.
+3. Exercise the task with a temporary generation file that fails to load. The task
+   must fail and name the file.
+
+Gate: `invoke pre`, `invoke test`, `invoke catalog-compat`.
+
+### Batch 2 — upgrade notices
 
 1. `exceptions.py`: `UpgradeRequiredError(UnknownModelError)`, re-exported from
    `llmbroker/__init__.py`. A host that already catches an unresolved alias keeps catching
@@ -66,27 +85,14 @@ it. Batch 3 of provider-apis did that by hand, in throwaway venvs.
    [routing views](freetier-speed.md), so a release adding notices after that
    needs generation 3. Keep both earlier files current for their readers.
 
-Gate: `invoke pre`, `invoke test`.
-
-### Batch 2 — the guard and the curation process
-
-1. `tasks.py`: `invoke catalog-compat`. For every generation file in `presets/`:
-   - install the newest PyPI release that reads that generation into a throwaway venv,
-     using a table in `tasks.py` from generation to release;
-   - stage the candidate file under its generation filename in a clean temporary home and load it through that release's `curated_paid()` / `curated_pool()`;
-   - check the expected aliases and targets (or notices) and report them; a silently skipped row must fail the check.
-
-   It fails when a file does not load. It makes no provider calls, and it runs alongside
-   `invoke downstream`.
-2. Refresh prompts (`paid-catalog-refresh-prompt.md`, `freetier-refresh-prompt.md`):
-   - every live generation is updated in one pass;
-   - when to write an advance notice and when to write a notice-only line;
-   - retiring a generation (rule 3);
-   - run `invoke catalog-compat` before pushing.
+7. Update both refresh prompts with the notice and retirement rules. Extend
+   `invoke catalog-compat` to check notice rows once a released reader supports them.
+   Until that release, cover the new files with the current reader's tests and keep
+   running the compatibility check for earlier generations.
 
 Gate: `invoke pre`, `invoke test`, `invoke catalog-compat`, `invoke downstream`.
 
-## Tests
+## Upgrade notice tests
 
 - `curated.py`: a notice-only row is kept, and a row with both a model and `upgrade`
   carries the text. The doctests are updated.
@@ -100,8 +106,6 @@ Gate: `invoke pre`, `invoke test`, `invoke catalog-compat`, `invoke downstream`.
 - `except UnknownModelError` catches `UpgradeRequiredError`.
 - `test_preset_generations.py`: the new generation's file name, the wheel copy, and the key
   guard extended so that each older generation holds only its readers' keys.
-- `invoke catalog-compat` against a temporary generation file that does not load: the task
-  fails and names the file.
 
 ## What moves into the specs
 

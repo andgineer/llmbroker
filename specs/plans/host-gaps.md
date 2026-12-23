@@ -3,7 +3,8 @@
 **Status: source-bound on `7daec8c3c`.** Three independent items, each a workaround
 read in a host's source on 2026-11-12. One batch each; no item depends on another.
 
-Item 1 is the prerequisite for [futile wait](futile-wait.md). Items 2 and 3 can ship independently.
+Item 1 is the prerequisite for [futile wait](futile-wait.md). The [queue](README.md#queue)
+schedules all three items separately.
 
 ## 1. A caller's budget holds across the pass that follows a re-read
 

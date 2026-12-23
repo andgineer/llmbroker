@@ -3,7 +3,8 @@
 **Status: source-bound on `7daec8c3c`.** One batch: one check in slot acquisition, its
 tests, one spec paragraph, one `decisions.md` entry, two doc passages.
 
-**Dependency:** [Host gaps item 1](host-gaps.md) bounds the retry after a key re-read.
+**Dependency:** [The retry deadline](host-gaps.md#1-a-callers-budget-holds-across-the-pass-that-follows-a-re-read)
+bounds the retry after a key re-read.
 An early exit from the wait can trigger that retry while the original call still has time left.
 
 ## The defect
