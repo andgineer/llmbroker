@@ -13,9 +13,9 @@
 | src/llmbroker/backends/spec.py            |       13 |        0 |    100% |           |
 | src/llmbroker/broker/aliases.py           |       94 |        2 |     98% |    49, 67 |
 | src/llmbroker/broker/broker.py            |      258 |        8 |     97% |78, 261, 307-309, 325, 346, 397 |
-| src/llmbroker/broker/catalog.py           |      240 |        4 |     98% |57, 67, 105, 352 |
+| src/llmbroker/broker/catalog.py           |      241 |        4 |     98% |57, 67, 105, 352 |
 | src/llmbroker/broker/curated.py           |       64 |        0 |    100% |           |
-| src/llmbroker/broker/keyring.py           |       73 |        1 |     99% |        16 |
+| src/llmbroker/broker/keyring.py           |       78 |        2 |     97% |   16, 119 |
 | src/llmbroker/broker/learning.py          |       67 |        0 |    100% |           |
 | src/llmbroker/broker/llms.py              |      120 |        0 |    100% |           |
 | src/llmbroker/broker/merge.py             |       65 |        0 |    100% |           |
@@ -61,9 +61,9 @@
 | src/llmbroker/sqlite/secrets.py           |        6 |        0 |    100% |           |
 | src/llmbroker/sqlite/store.py             |        8 |        0 |    100% |           |
 | src/llmbroker/standalone/registry.py      |       80 |        0 |    100% |           |
-| src/llmbroker/standalone/secrets.py       |       74 |        4 |     95% |29, 106, 113, 118 |
+| src/llmbroker/standalone/secrets.py       |       85 |        4 |     95% |29, 127, 134, 139 |
 | src/llmbroker/standalone/store.py         |      149 |        5 |     97% |157, 180-181, 213-214 |
-| src/llmbroker/sync.py                     |      222 |        2 |     99% |  151, 200 |
+| src/llmbroker/sync.py                     |      224 |        2 |     99% |  151, 200 |
 | src/llmbroker/tool\_loop.py               |       48 |        1 |     98% |        33 |
 | src/llmbroker/util/atomic.py              |       17 |        3 |     82% |     29-31 |
 | src/llmbroker/vault/secrets.py            |       29 |        3 |     90% | 26, 62-63 |
@@ -71,7 +71,7 @@
 | src/llmbroker/wire/protocol.py            |       10 |        0 |    100% |           |
 | src/llmbroker/wire/responses.py           |      140 |        3 |     98% |43, 53, 104 |
 | src/llmbroker/wire/usage.py               |       15 |        0 |    100% |           |
-| **TOTAL**                                 | **5204** |  **131** | **97%** |           |
+| **TOTAL**                                 | **5223** |  **132** | **97%** |           |
 
 
 ## Setup coverage badge
