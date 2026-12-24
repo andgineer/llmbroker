@@ -51,9 +51,9 @@ class StreamBackend:
     attempt_timeout: Callable[[float | None], tuple[float, bool]]
     spent_budget: Callable[[Attempt, Outcome], Awaitable[None]]
     settle_superseded: Callable[[Attempt, Usage | None], Awaitable[None]]
-    finish_ok: Callable[[Attempt, Usage | None], Awaitable[None]]
+    finish_ok: Callable[[Attempt, Usage | None], Awaitable[bool]]
     release: Callable[[LLMConfig], Awaitable[None]]
-    record: Callable[..., Awaitable[None]]
+    record: Callable[..., Awaitable[bool]]
     dispose: Callable[..., Awaitable[None]]
     http: Callable[[], httpx.AsyncClient]
     store: StoreProtocol
@@ -303,6 +303,7 @@ def replacement(backend: StreamBackend, call: RouteCall, winner: StreamLane) -> 
         usage=winner.outcome.receipt.usage,
         call_id=cast(str, winner.outcome.receipt.call_id),
         llm_name=winner.config.name,
+        acknowledged=winner.outcome.receipt.acknowledged,
         operation=call.operation,
         store=backend.store,
         scope=call.ring.scope,
@@ -409,8 +410,8 @@ async def stream_stopped(
     if outcome.superseded:
         await backend.settle_superseded(attempt, progress.usage)
         return
-    await backend.finish_ok(attempt, progress.usage)
     progress.settle()
+    progress.receipt.acknowledged = await backend.finish_ok(attempt, progress.usage)
 
 
 async def stream_aborted(
@@ -447,9 +448,9 @@ async def settle_stream(  # noqa: PLR0913
         outcome.verdict = verdict.outcome
         return
     outcome.completed_at = time.monotonic()
-    await backend.finish_ok(attempt, progress.usage)
-    progress.settle()
     outcome.answered = True
+    progress.settle()
+    progress.receipt.acknowledged = await backend.finish_ok(attempt, progress.usage)
 
 
 async def exhausted(backend: StreamBackend, attempt: Attempt, timeout: float) -> NoReturn:

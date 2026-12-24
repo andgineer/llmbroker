@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Protocol, cast
 
 from llmbroker.broker.pool import LLMPool
+from llmbroker.exceptions import UnknownCallError
 from llmbroker.models import LLMConfig, LLMMetrics, LLMState, Usage, check_score
 from llmbroker.protocols.store import StoreProtocol
 
@@ -32,18 +33,23 @@ _UNRATEABLE = (
     "this call is not in the journal yet — a streamed call becomes rateable when its"
     " answer ends; close the stream first if you stopped reading early"
 )
+_UNACKNOWLEDGED = (
+    "the store never acknowledged the record of call_id={!r}, so a rating could name a"
+    " call the journal does not hold — the answer itself is unaffected"
+)
 
 
 @dataclass(slots=True)
 class CallReceipt:
     """What one routed call has settled so far: which model answered it, under what
-    call id, and what it spent. ``settled`` goes up only once the journal row is
-    written — a rating must never precede the row it names."""
+    call id, and what it spent. ``settled`` says the answer is over, ``acknowledged``
+    that the store took its record: a rating needs both."""
 
     llm_name: str | None = None
     call_id: str | None = None
     usage: Usage | None = None
     settled: bool = False
+    acknowledged: bool = False
 
 
 class RoutedCall:
@@ -88,11 +94,13 @@ class RoutedCall:
     async def record_quality(self, score: float) -> None:
         """Rate the call this came from — no journal read: the model, the operation
         and the call id are already here. Raises ``ValueError`` until the call has
-        settled, so a rating can never reach the store before the row it names."""
+        settled, and ``UnknownCallError`` where the store never acknowledged it."""
         check_score(score)
         receipt = self._receipt
         if not receipt.settled or receipt.llm_name is None or receipt.call_id is None:
             raise ValueError(_UNRATEABLE)
+        if not receipt.acknowledged:
+            raise UnknownCallError(_UNACKNOWLEDGED.format(receipt.call_id))
         await self._store.record_quality(receipt.call_id, score, scope=self._scope)
         if self._observe_quality is not None:
             self._observe_quality(receipt.llm_name, self._operation, receipt.call_id, score)
@@ -109,13 +117,20 @@ class AsyncResult(RoutedCall):
         usage: Usage | None,
         call_id: str,
         llm_name: str,
+        acknowledged: bool,
         operation: str | None = None,
         store: StoreProtocol,
         scope: str | None = None,
         observe_quality: ObserveQuality | None = None,
     ) -> None:
         super().__init__(
-            CallReceipt(llm_name=llm_name, call_id=call_id, usage=usage, settled=True),
+            CallReceipt(
+                llm_name=llm_name,
+                call_id=call_id,
+                usage=usage,
+                settled=True,
+                acknowledged=acknowledged,
+            ),
             operation=operation,
             store=store,
             scope=scope,

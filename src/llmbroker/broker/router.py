@@ -438,6 +438,7 @@ class Router:
         receipt.call_id = won.call_id
         receipt.usage = won.usage
         receipt.settled = won.settled
+        receipt.acknowledged = won.acknowledged
 
     def _capped_wait(self, base: float, backoff: float) -> float:
         cap = self._optimizer.max_delay if self._optimizer else base
@@ -495,13 +496,13 @@ class Router:
         usage: Usage | None = None,
         cooldown_delay: float | None = None,
         budget_ms: int | None = None,
-    ) -> None:
+    ) -> bool:
         cooldown_until = (
             datetime.now(UTC) + timedelta(seconds=cooldown_delay)
             if cooldown_delay is not None
             else None
         )
-        await self._log_call(
+        return await self._log_call(
             Call(
                 id=attempt.call_id,
                 llm_name=attempt.config.name,
@@ -519,11 +520,11 @@ class Router:
             ),
         )
 
-    async def _finish_ok(self, attempt: _Attempt, usage: Usage | None) -> None:
+    async def _finish_ok(self, attempt: _Attempt, usage: Usage | None) -> bool:
         await self._pool.release(attempt.config)
         self._pool.clear_cooling(attempt.config.name)
         self._pool.clear_budget_bound(attempt.config.name)
-        await self._record(attempt, CallStatus.OK, http_status=200, usage=usage)
+        return await self._record(attempt, CallStatus.OK, http_status=200, usage=usage)
 
     async def _dispose(
         self,
@@ -635,7 +636,7 @@ class Router:
             raise
         else:
             outcome.settling = True
-            await self._finish_ok(attempt, usage)
+            acknowledged = await self._finish_ok(attempt, usage)
             outcome.answered = True
             # Outside the `try`: the consumer closes this generator on the yield, and
             # a GeneratorExit caught above would journal the attempt twice.
@@ -645,6 +646,7 @@ class Router:
                 usage=usage,
                 call_id=attempt.call_id,
                 llm_name=config.name,
+                acknowledged=acknowledged,
                 operation=operation,
                 store=self._store,
                 scope=ring.scope,
@@ -727,9 +729,13 @@ class Router:
 
     _drain_lane = staticmethod(_drain_stream_lane)
 
-    async def _log_call(self, call: Call) -> None:
+    async def _log_call(self, call: Call) -> bool:
+        """Whether the store acknowledged the record. A write that raised may still have
+        landed, so it counts as unacknowledged and is never repeated."""
+        acknowledged = False
         try:
             await self._store.record(call)
+            acknowledged = True
         except Exception:  # noqa: BLE001
             logger.exception("llmbroker: store.record failed")
         # Guarded separately and reached even when the write failed: a journal nobody
@@ -739,6 +745,7 @@ class Router:
                 await self._learner.observe(call)
             except Exception:  # noqa: BLE001
                 logger.exception("llmbroker: learning from the call failed")
+        return acknowledged
 
     async def aclose(self) -> None:
         if self._http_client is not None:

@@ -38,8 +38,9 @@ class SyncRefusedError(LLMBrokerError):
 
 
 class UnknownCallError(LLMBrokerError):
-    """The key a rating named matched no answered call inside the rating window — it
-    is older than that, was purged by retention, never existed, or never answered."""
+    """A rating names no call the journal is known to hold: its key matched no answered
+    call inside the rating window, or the store never acknowledged the record of the
+    answer being rated."""
 
 
 class SchemaVersionError(LLMBrokerError):

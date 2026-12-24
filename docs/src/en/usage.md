@@ -485,6 +485,12 @@ These restrictions apply only to lookup by `trace_id` or `call_id`. Calling
 `record_quality(...)` on a `reply` or stream object performs no journal lookup
 and has no seven-day limit.
 
+A rating always refers to a call the journal has accepted. If the store could not
+record the call, you still receive the reply with its text, `llm_name`, `call_id`
+and `usage`, but rating that object raises `UnknownCallError`, and the rating is
+neither stored nor used for model selection. See
+[invariant 1](https://github.com/andgineer/llmbroker/blob/main/specs/reference/invariants.md#the-invariants).
+
 Record the rating through the same object that made the call. Its scope is taken
 from that object rather than from the identifier. For example, rate a call made
 through `broker.for_scope(user)` with

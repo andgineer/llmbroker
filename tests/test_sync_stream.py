@@ -20,6 +20,7 @@ from llmbroker.exceptions import (
     NoLLMAvailableError,
     StreamInterruptedError,
     StreamReplacementError,
+    UnknownCallError,
 )
 from llmbroker.models import CallStatus
 from llmbroker.standalone.registry import Registry
@@ -82,11 +83,11 @@ def _registry(tmp_path, *names: str, parallel: int | None = None) -> Registry:
     return Registry(f)
 
 
-def _broker(tmp_path, handler, *names: str, secrets=None, parallel=None) -> Broker:
+def _broker(tmp_path, handler, *names: str, secrets=None, parallel=None, store=None) -> Broker:
     broker = Broker(
         registry=_registry(tmp_path, *names, parallel=parallel),
         secrets=secrets if secrets is not None else DictSecrets({"K": "test"}),
-        store=FileStore(tmp_path / "store"),
+        store=store if store is not None else FileStore(tmp_path / "store"),
         sync=None,
     )
     broker._async._router._http_client = httpx.AsyncClient(
@@ -620,3 +621,22 @@ def test_the_wait_budget_pauses_while_a_sync_reader_holds_a_delta(tmp_path):
             got.append(delta)
             time.sleep(0.5)
     assert got == ["a", "b", "c"]
+
+
+def test_the_facade_refuses_a_rating_whose_call_was_never_recorded(tmp_path):
+    """Both blocking objects rate through the async one, so they raise what it raises."""
+
+    class _LostCalls(FileStore):
+        async def record(self, call) -> None:
+            raise OSError("journal is unavailable")
+
+    store = _LostCalls(tmp_path / "store")
+    with _broker(tmp_path, _answers("a"), "a", "b", store=store) as broker:
+        stream = broker.stream("hi")
+        assert "".join(stream) == "a"
+        another = stream.another()
+        assert another is not None
+        assert another.text == "a"
+        for answer in (stream, another):
+            with pytest.raises(UnknownCallError, match="never acknowledged"):
+                answer.record_quality(1.0)

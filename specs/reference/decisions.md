@@ -97,6 +97,21 @@ a journal tail far shorter than retention, so a verdict older than that tail
 cannot outlive one rebuild, and resolving it would mean scanning a journal to
 produce an effect that expires.
 
+### a-rating-requires-an-acknowledged-call
+
+A result may offer a rating only after the store acknowledged its call record.
+Finishing an answer and acknowledging its record are separate facts. A failed
+write does not discard an answer, cool a model or erase local availability evidence.
+
+**Blocks:** assuming that attempted journaling means successful journaling;
+failing an otherwise usable answer because its journal is unavailable; reading
+the journal before every live-result rating; retry queues for failed records.
+**Why:** a rating without its call cannot be attributed by a later reader.
+The receipt already follows settlement and can carry the acknowledgement without
+another read. A write that raises has an unknown outcome and is conservatively
+unacknowledged. An explicitly non-persistent store may acknowledge acceptance for
+session-only learning; this promises acceptance, not crash-proof durability.
+
 ### wilson-for-demotion
 
 Demotion requires a minimum count and a Wilson upper bound below the floor.

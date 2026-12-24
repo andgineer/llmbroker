@@ -177,7 +177,9 @@ Before the first chunk, `llm_name` and `call_id` are `None` because the broker c
 still try another model. `usage` is populated after the reply is complete.
 
 A rating can also be recorded only after the reply is complete and the call is in
-the journal. Calling `record_quality` earlier raises `ValueError`.
+the journal. Calling `record_quality` earlier raises `ValueError`. If the
+journal could not accept the call, it raises
+[`UnknownCallError`](usage.md#quality) instead; the reply itself is unaffected.
 
 You can stop reading at any point, but `break` does not close the stream. The
 broker closes it on exit. In a long-lived broker, use the stream's own context to

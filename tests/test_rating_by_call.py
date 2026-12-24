@@ -17,7 +17,7 @@ from llmbroker.broker.pool import LLMPool
 from llmbroker.broker.result import CallReceipt, StreamHandle
 from llmbroker.broker.router import Router
 from llmbroker.exceptions import UnknownCallError
-from llmbroker.models import Call, CallStatus, LLMConfig
+from llmbroker.models import Call, CallStatus, LifecyclePhase, LLMConfig, Usage
 from llmbroker.optimizer import Optimizer
 from llmbroker.sqlite import Store as SqliteStore
 from llmbroker.standalone.registry import Registry
@@ -366,3 +366,136 @@ async def test_record_quality_on_a_non_queryable_store_raises_typeerror(tmp_path
     async with _broker(tmp_path, InMemoryStore()) as broker:
         with pytest.raises(TypeError, match="not queryable"):
             await broker.record_quality(1.0, call_id="c1")
+
+
+class _FaultyStore(_CountingStore):
+    """A queryable store whose writes fail on demand, before or after the row landed."""
+
+    def __init__(self, inner, *, record: str = "ok", rating_fails: int = 0) -> None:
+        super().__init__(inner)
+        self._record = record
+        self._rating_fails = rating_fails
+        self.attempts: list[str] = []
+        self.ratings: list[tuple[str, float]] = []
+
+    async def record(self, call) -> None:
+        self.attempts.append(call.id)
+        if self._record == "lost":
+            raise OSError("journal is unavailable")
+        await super().record(call)
+        if self._record == "landed":
+            raise OSError("the connection died after the commit")
+
+    async def record_quality(self, call_id, score, *, scope=None) -> None:
+        if self._rating_fails:
+            self._rating_fails -= 1
+            raise OSError("journal is unavailable")
+        self.ratings.append((call_id, score))
+        await super().record_quality(call_id, score, scope=scope)
+
+
+def _sse_answer(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        200,
+        content=(
+            b'data: {"choices": [{"delta": {"content": "par"}}]}\n\n'
+            b'data: {"choices": [{"delta": {"content": "tial"}}],'
+            b' "usage": {"prompt_tokens": 3, "completion_tokens": 2}}\n\n'
+            b"data: [DONE]\n\n"
+        ),
+        headers={"content-type": "text/event-stream"},
+    )
+
+
+async def _answer(broker, kind: str) -> tuple[str, object]:
+    """One finished answer's text and the object that rates it."""
+    await broker.ensure_pool()
+    broker._router._http_client = httpx.AsyncClient(transport=httpx.MockTransport(_sse_answer))
+    if kind == "ask":
+        with patch(_PATCH, new=AsyncMock(return_value=("partial", None, Usage(3, 2)))):
+            result = await broker.ask("x", operation="summarize")
+        return result.text, result
+    stream = broker.stream("x", operation="summarize")
+    if kind == "abandoned":
+        text = await anext(stream)
+        await stream.aclose()
+        return text, stream
+    text = "".join([delta async for delta in stream])
+    return text, stream
+
+
+@pytest.mark.parametrize("record", ["lost", "landed"])
+@pytest.mark.parametrize("kind", ["ask", "stream", "abandoned"])
+async def test_an_answer_whose_record_failed_is_delivered_and_never_rated(tmp_path, kind, record):
+    """The answer is paid for, so it is handed over whole; a rating of it could name a
+    call no reader will find, so it reaches neither the store nor the live window."""
+    store = _FaultyStore(SqliteStore(str(tmp_path / "b.db")), record=record)
+    async with _broker(tmp_path, store) as broker:
+        text, answer = await _answer(broker, kind)
+
+        with pytest.raises(UnknownCallError, match="never acknowledged"):
+            await answer.record_quality(0.0)
+
+        assert text == ("par" if kind == "abandoned" else "partial")
+        assert (answer.llm_name, answer.call_id) == ("p1", store.attempts[0])
+        if kind != "abandoned":
+            assert (answer.usage.prompt_tokens, answer.usage.completion_tokens) == (3, 2)
+        assert store.ratings == []
+        assert not broker._optimizer._scores
+        assert len(store.attempts) == 1  # an ambiguous write is never repeated
+        slot = broker._pool._slots["p1"]
+        assert slot.in_flight == 0
+        assert broker._pool.state("p1").phase is LifecyclePhase.AVAILABLE
+        assert broker._optimizer.rl_fail_count("p1") == 0
+
+
+@pytest.mark.parametrize("kind", ["ask", "stream", "abandoned"])
+async def test_a_store_without_a_read_path_acknowledges_by_returning(tmp_path, kind):
+    async with _broker(tmp_path, InMemoryStore()) as broker:
+        _, answer = await _answer(broker, kind)
+        await answer.record_quality(0.25)
+        assert list(broker._optimizer._scores[("p1", "summarize")]) == [(answer.call_id, 0.25)]
+
+
+@pytest.mark.parametrize("kind", ["ask", "stream"])
+async def test_a_failed_rating_write_teaches_nothing_and_may_be_repeated(tmp_path, kind):
+    """The call is acknowledged, so only this rating is lost: the host sees the store's
+    own error and can offer the same verdict again."""
+    store = _FaultyStore(SqliteStore(str(tmp_path / "b.db")), rating_fails=1)
+    async with _broker(tmp_path, store) as broker:
+        _, answer = await _answer(broker, kind)
+        with pytest.raises(OSError, match="unavailable"):
+            await answer.record_quality(1.0)
+        assert not broker._optimizer._scores
+
+        await answer.record_quality(1.0)
+        assert store.ratings == [(answer.call_id, 1.0)]
+        assert list(broker._optimizer._scores[("p1", "summarize")]) == [(answer.call_id, 1.0)]
+
+
+async def test_a_blocked_record_keeps_the_call_unfinished_until_it_returns(tmp_path):
+    """While the store holds the write, the answer is not over: the older error stays,
+    the slot is already back, and the write's return is what opens the rating."""
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class _Blocked(_FaultyStore):
+        async def record(self, call) -> None:
+            entered.set()
+            await release.wait()
+            await super().record(call)
+
+    store = _Blocked(SqliteStore(str(tmp_path / "b.db")))
+    async with _broker(tmp_path, store) as broker:
+        reading = asyncio.create_task(_answer(broker, "stream"))
+        await asyncio.wait_for(entered.wait(), timeout=5.0)
+        (stream,) = broker._streams
+        with pytest.raises(ValueError, match="not in the journal yet"):
+            await stream.record_quality(1.0)
+        assert broker._pool._slots["p1"].in_flight == 0
+        assert store.ratings == []
+
+        release.set()
+        text, answer = await asyncio.wait_for(reading, timeout=5.0)
+        await answer.record_quality(1.0)
+        assert text == "partial"
+        assert store.ratings == [(answer.call_id, 1.0)]

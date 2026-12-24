@@ -186,7 +186,9 @@ except llmbroker.LLMTimeoutError as exc:
 завершения ответа.
 
 Оценку также можно записать только после завершения ответа и появления записи в
-журнале. При более раннем вызове `record_quality` возникнет `ValueError`.
+журнале. При более раннем вызове `record_quality` возникнет `ValueError`. Если
+журнал не смог принять вызов, вместо этого возникнет
+[`UnknownCallError`](usage.md#quality); на сам ответ это не влияет.
 
 A `break` does not close the stream; the broker closes it on exit. In a long-lived
 broker, use the stream's optional context for immediate release when this request

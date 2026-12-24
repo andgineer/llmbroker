@@ -9,11 +9,13 @@ import pytest
 from support import make_ring
 
 from llmbroker.broker import stream_owner
+from llmbroker.broker.learning import Learner
 from llmbroker.broker.pool import LLMPool
-from llmbroker.broker.result import CallReceipt
+from llmbroker.broker.result import CallReceipt, StreamHandle
 from llmbroker.broker.router import Router
-from llmbroker.exceptions import NoLLMAvailableError, StreamReplacementError
-from llmbroker.models import CallStatus, LLMConfig
+from llmbroker.exceptions import NoLLMAvailableError, StreamReplacementError, UnknownCallError
+from llmbroker.models import CallStatus, LifecyclePhase, LLMConfig
+from llmbroker.optimizer import Optimizer
 
 
 class _RecordingStore:
@@ -553,5 +555,165 @@ def test_a_completion_during_refill_keeps_the_untried_candidate_free():
             assert opened == ["a", "b", "c"]
             assert (await stream.another()).text == "d"
             assert opened == ["a", "b", "c", "d"]
+
+    asyncio.run(run())
+
+
+class _FaultyStore(_RecordingStore):
+    """Refuses the call record of the named models; every rating it takes is kept."""
+
+    def __init__(self, failures: dict[str, BaseException]) -> None:
+        super().__init__()
+        self._failures = failures
+        self.attempts: list[str] = []
+        self.ratings: list[tuple[str, float]] = []
+
+    async def record(self, call) -> None:
+        self.attempts.append(call.llm_name)
+        if call.llm_name in self._failures:
+            raise self._failures[call.llm_name]
+        await super().record(call)
+
+    async def record_quality(self, call_id, score, *, scope=None) -> None:
+        self.ratings.append((call_id, score))
+
+
+async def _rated_stream(store, handler, *names: str, **kwargs):
+    """A stream handle over a pool that learns, as the broker wires the two together."""
+    optimizer = Optimizer()
+    pool = LLMPool(optimizer=optimizer)
+    for order, name in enumerate(names):
+        await pool.add(_cfg(name), order)
+    learner = Learner(optimizer, store, pool)
+    router = Router(pool, store, optimizer=optimizer, learner=learner)
+    _mount(router, handler)
+    receipt = CallReceipt()
+    routed = router.stream(make_ring(), [{"role": "user", "content": "hi"}], receipt, **kwargs)
+
+    async def start():
+        return routed
+
+    handle = StreamHandle(
+        start,
+        receipt,
+        operation=None,
+        store=store,
+        scope=None,
+        observe_quality=learner.record_quality_observed,
+    )
+    return handle, pool, optimizer
+
+
+def _own_answer(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        200,
+        content=_sse(request.url.host or ""),
+        headers={"content-type": "text/event-stream"},
+    )
+
+
+def test_each_retained_answer_carries_its_own_acknowledgement():
+    """One failed write refuses one answer's rating: the answers beside it, taken from
+    the same call, stay rateable, and the pool never hears about the store's fault."""
+
+    async def run():
+        store = _FaultyStore({"b": OSError("journal is unavailable")})
+        stream, pool, optimizer = await _rated_stream(store, _own_answer, "a", "b", "c")
+        async with stream:
+            assert "".join([delta async for delta in stream]) == "a"
+            second = await stream.another()
+            third = await stream.another()
+            await stream.record_quality(1.0)
+            with pytest.raises(UnknownCallError, match="never acknowledged"):
+                await second.record_quality(0.0)
+            await third.record_quality(0.5)
+        assert (second.text, second.llm_name, third.text) == ("b", "b", "c")
+        assert second.call_id not in {call_id for call_id, _ in store.ratings}
+        assert store.ratings == [(stream.call_id, 1.0), (third.call_id, 0.5)]
+        assert set(optimizer._scores) == {("a", None), ("c", None)}
+        assert store.attempts == ["a", "b", "c"]
+        assert [pool._slots[name].in_flight for name in "abc"] == [0, 0, 0]
+        assert all(pool.state(name).phase is LifecyclePhase.AVAILABLE for name in "abc")
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("failing", ["a", "b"])
+def test_a_replacement_and_its_handle_share_the_winning_acknowledgement(failing):
+    """The handle names the replacement once it won, so both refuse or both accept; the
+    withdrawn answer, completed later, answers for its own record."""
+
+    async def run():
+        a_emitted, finish_a = asyncio.Event(), asyncio.Event()
+
+        async def provisional():
+            yield _delta("a")
+            a_emitted.set()
+            await finish_a.wait()
+            yield b"data: [DONE]\n\n"
+
+        async def winner():
+            await a_emitted.wait()
+            yield _sse("b")
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            content = provisional() if request.url.host == "a" else winner()
+            return httpx.Response(
+                200,
+                content=content,
+                headers={"content-type": "text/event-stream"},
+            )
+
+        store = _FaultyStore({failing: OSError("journal is unavailable")})
+        stream, _, optimizer = await _rated_stream(
+            store,
+            handler,
+            "a",
+            "b",
+            fastest_of=2,
+            stream_selection_window=0,
+        )
+        async with stream:
+            with pytest.raises(StreamReplacementError) as caught:
+                _ = [delta async for delta in stream]
+            finish_a.set()
+            withdrawn = await stream.another()
+        answers = {"b": [caught.value.replacement, stream], "a": [withdrawn]}
+        assert (caught.value.replacement.text, withdrawn.text) == ("b", "a")
+        for name, rated in answers.items():
+            for answer in rated:
+                assert answer.llm_name == name
+                if name == failing:
+                    with pytest.raises(UnknownCallError, match="never acknowledged"):
+                        await answer.record_quality(1.0)
+                else:
+                    await answer.record_quality(1.0)
+        assert failing not in {name for name, _ in optimizer._scores}
+        accepted = {answer.call_id for answer in answers["a" if failing == "b" else "b"]}
+        assert {call_id for call_id, _ in store.ratings} == accepted
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("fastest_of", [None, 2])
+def test_a_cancelled_record_leaves_the_answer_readable_and_unrateable(fastest_of):
+    """A store whose write ends in a cancellation never returned, so the lane's answer
+    is over and unacknowledged, not unfinished."""
+
+    async def run():
+        store = _FaultyStore({"a": asyncio.CancelledError()})
+        stream, pool, optimizer = await _rated_stream(
+            store,
+            _own_answer,
+            "a",
+            fastest_of=fastest_of,
+        )
+        async with stream:
+            assert "".join([delta async for delta in stream]) == "a"
+            with pytest.raises(UnknownCallError, match="never acknowledged"):
+                await stream.record_quality(1.0)
+        assert store.ratings == []
+        assert not optimizer._scores
+        assert pool._slots["a"].in_flight == 0
 
     asyncio.run(run())

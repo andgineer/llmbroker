@@ -38,7 +38,9 @@ rather than what the running system must never do.
    a host reads is a projection over both, never a row rewritten in place. A
    rating is always appended *after* the call it names, so a projection may fold
    the two in one pass; nothing inside llmbroker may offer a host a way to rate a
-   call that is not on a row yet. → `backends.md`, `call-path.md`
+   call before the store has acknowledged its record. A finished answer is not
+   that acknowledgement: a write that failed leaves the answer whole and
+   unrateable. → `backends.md`, `call-path.md`
 
 2. **Nothing inside llmbroker writes the registry but `sync`.** There is no
    add/update/remove path; learning, the optimizer and the admin verbs never

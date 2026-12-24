@@ -279,6 +279,14 @@ journaled**, and a stream reaches that point only when its answer ends — closi
 an abandoned stream is what ends it. Offering it sooner would let a rating be
 appended before the row it names, which invariant 1 forbids.
 
+**An answer whose record the store never acknowledged is delivered and stays
+unrateable.** The refusal is `UnknownCallError`, distinct from the error for an
+answer that has not ended (invariant 20), and it precedes both the store and
+learning. The store's own error reaches neither the caller nor the model's
+standing. Each answer of one routed call carries its own acknowledgement, so one
+lost record costs the others nothing
+([`decisions.md`](../decisions.md#a-rating-requires-an-acknowledged-call)).
+
 **A budget exhausted mid-answer is a miss, not a failure.** The model answered, so
 it is not cooled and its streak does not advance; what it did not do is finish,
 which is recorded as a budget it did not finish within — the same evidence a
