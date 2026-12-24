@@ -59,7 +59,7 @@ jobs:
       if: matrix.platform != env.PRIMARY_PLATFORM || matrix.python-version != env.PRIMARY_PYTHON_VERSION
       run: ${{ env.PYTEST_CMD }} -m "not docker"
 
-  # Collect Allure results and publish coverage.
+  # Collect Allure results and coverage.
   primary-build:
     runs-on: ubuntu-latest
 
@@ -84,7 +84,6 @@ jobs:
     - name: Upload Allure results
       uses: actions/upload-artifact@v4
       if: ${{ !cancelled() && github.event_name == 'push' }}
-      continue-on-error: true
       with:
         name: allure-results
         path: allure-results
@@ -118,3 +117,43 @@ jobs:
       with:
         fail_ci_if_error: true
         token: ${{ secrets.CODECOV_TOKEN }}
+
+  allure:
+    needs: primary-build
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    # The docs workflow writes to gh-pages too. Without `queue: max` a pending job is cancelled.
+    concurrency:
+      group: github-pages
+      queue: max
+
+    steps:
+    - name: Download Allure results
+      uses: actions/download-artifact@v4
+      with:
+        name: allure-results
+        path: allure-results
+
+    - name: Load Allure test report history
+      uses: actions/checkout@v4
+      with:
+        ref: gh-pages
+        path: gh-pages-dir
+
+    - name: Remove reports left by the separate report workflow
+      run: rm -rf gh-pages-dir/builds/tests/runs
+
+    - name: Generate Allure test report
+      uses: andgineer/allure-report@v3.6
+      with:
+        allure-results: allure-results
+        website: gh-pages-dir
+        reports-site-path: builds/tests
+
+    - name: Publish Allure test report
+      uses: peaceiris/actions-gh-pages@v4
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_branch: gh-pages
+        publish_dir: gh-pages-dir/builds/tests
+        destination_dir: builds/tests

@@ -5,54 +5,33 @@ import yaml
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
 
-def test_ci_does_not_wait_for_pages():
-    ci = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
+def _jobs(workflow: str) -> dict:
+    return yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))["jobs"]
 
-    assert "concurrency" not in ci
-    assert all("concurrency" not in job for job in ci["jobs"].values())
-    steps = ci["jobs"]["primary-build"]["steps"]
-    assert any(
-        step.get("uses", "").startswith("actions/upload-artifact@")
-        and step["with"]["name"] == "allure-results"
-        and step["with"]["path"] == "allure-results"
-        for step in steps
-    )
-    assert all(
-        not step.get("uses", "").startswith(
-            ("andgineer/allure-report@", "peaceiris/actions-gh-pages@")
+
+def test_pages_writers_queue_instead_of_cancelling_each_other():
+    for job in (_jobs("ci.yml")["allure"], _jobs("docs.yml")["deploy"]):
+        assert job["concurrency"] == {"group": "github-pages", "queue": "max"}
+
+
+def test_only_the_report_job_waits_for_pages():
+    jobs = _jobs("ci.yml")
+
+    assert "continue-on-error" not in jobs["allure"]
+    assert [name for name, job in jobs.items() if "concurrency" in job] == ["allure"]
+
+
+def test_report_is_built_from_the_primary_build_results():
+    jobs = _jobs("ci.yml")
+
+    def artifact(job: str, action: str) -> dict:
+        return next(
+            step["with"]
+            for step in jobs[job]["steps"]
+            if step.get("uses", "").startswith(action) and step["with"]["name"] == "allure-results"
         )
-        for step in steps
-    )
 
-
-def test_allure_deploy_uses_the_triggering_ci_run():
-    report = yaml.safe_load((WORKFLOWS / "allure.yml").read_text(encoding="utf-8"))
-
-    assert report["on"]["workflow_run"] == {
-        "workflows": ["CI"],
-        "types": ["completed"],
-        "branches": ["master", "main"],
-    }
-    deploy = report["jobs"]["deploy"]
-    assert deploy["concurrency"]["group"] == "github-pages"
-    assert "github.event.workflow_run.event == 'push'" in deploy["if"]
-    assert (
-        "github.event.workflow_run.head_repository.full_name == github.repository" in deploy["if"]
-    )
-    steps = deploy["steps"]
-    assert any(
-        step.get("uses", "").startswith("actions/checkout@")
-        and step["with"]["ref"] == "${{ github.event.workflow_run.head_sha }}"
-        for step in steps
-    )
-    download = next(
-        step["with"]
-        for step in steps
-        if step.get("uses", "").startswith("actions/download-artifact@")
-    )
-    assert download == {
-        "name": "allure-results",
-        "path": "allure-results",
-        "github-token": "${{ github.token }}",
-        "run-id": "${{ github.event.workflow_run.id }}",
-    }
+    uploaded = artifact("primary-build", "actions/upload-artifact@")
+    downloaded = artifact("allure", "actions/download-artifact@")
+    assert jobs["allure"]["needs"] == "primary-build"
+    assert uploaded["path"] == downloaded["path"] == "allure-results"
