@@ -329,8 +329,10 @@ def test_parse_usage_drops_an_invalid_count_alone(bad):
     assert parse_usage(data) == Usage(completion_tokens=2, extra={"details": {"good": 1}})
 
 
-@pytest.mark.parametrize("name", ["nul\x00", "line\nbreak", "\ud800"])
-def test_parse_usage_drops_a_name_no_store_can_hold(name):
+# Escaped, because the Allure writer cannot encode a lone surrogate as a test parameter.
+@pytest.mark.parametrize("escaped", [r"nul\u0000", r"line\nbreak", r"\ud800"])
+def test_parse_usage_drops_a_name_no_store_can_hold(escaped):
+    name = json.loads(f'"{escaped}"')
     data = {"usage": {name: 1, "good": 2, "details": {name: {"x": 1}, "good": 3}}}
     assert parse_usage(data) == Usage(extra={"good": 2, "details": {"good": 3}})
 
