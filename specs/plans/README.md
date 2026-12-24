@@ -4,17 +4,11 @@
 
 | # | Plan | Readiness | Outcome |
 |---|---|---|---|
-| 1 | [One rebuild per refresh](refresh-rebuild.md) | Source-bound | Avoid reading the installation twice after a successful background sync. |
-| 2 | [Rating after a failed write](rating-acknowledgement.md) | Source-bound | Deliver the answer and refuse a rating if its call record was never acknowledged. |
-| 3 | [Futile wait](futile-wait.md) | Source-bound | Return control when every eligible model is cooling beyond the caller's deadline. |
-| 4 | [Catalog compatibility check](catalog-generations.md#batch-1--the-compatibility-check) | Source-bound | Verify candidate catalogs against released readers. |
-| 5 | [Catalog upgrade notices](catalog-generations.md#batch-2--upgrade-notices) | Source-bound after the compatibility check | Tell an installed reader when it must upgrade. |
-| 6 | [Routing latency bound in snapshots](caller-visibility.md#learned-latency-bound) | Functional | Show hosts the per-model latency bound used by routing. |
-| 7 | [Usage on direct streams](caller-visibility.md#usage-on-a-streamed-direct-call) | Functional | Expose provider-reported usage to callers consuming paid streams. |
-| 8 | [Direct-call journal](direct-call-journal.md) | Functional | Let a host inspect named-model calls through its broker's journal. |
+| 1 | [Rating after a failed write](rating-acknowledgement.md) | Source-bound | Deliver the answer and refuse a rating if its call record was never acknowledged. |
+| 2 | [Futile wait](futile-wait.md) | Source-bound | Return control when every eligible model is cooling beyond the caller's deadline. |
+| 3 | [Provider-reported token usage](token-usage.md) | Functional | Expose usage on direct streams and preserve detailed token counts across direct and pooled calls. |
 
-The order is priority. The catalog compatibility check
-precedes upgrade notices. No rows need a joint release. For a functional item, settle
+The order is priority. No rows need a joint release. For a functional item, settle
 its public contract and tests before handing it to an implementer.
 
 ## Detail horizon

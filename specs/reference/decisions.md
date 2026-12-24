@@ -1188,6 +1188,21 @@ leaves `gpt` a generation behind for as long as OpenAI keeps tools off chat comp
 
 Mechanisms weighed and dropped that do not attach to a decision above.
 
+- **Optimizing away the second rebuild on a successful background sync.**
+  Revisit if refresh reads measurably affect a host or its backend limits
+  ([scale](#size-is-part-of-the-mission)).
+- **A release matrix for catalog validation.** The [generation rule](rules/model-list.md#preset-distribution)
+  governs each refresh. Revisit automation if the refresh checks miss a change
+  that a released reader misinterprets.
+- **Catalog upgrade notices.** An installed reader cannot interpret a new notice
+  format. Revisit if a supported generation runs out of compatible targets for
+  a published alias or the free pool.
+- **Exposing the routing latency bound in snapshots.** Today's bound cannot
+  explain why a past request went to a particular model. Revisit when a host
+  needs to display the live bound itself.
+- **Journaling direct calls.** A caller can observe its own stream timing and
+  enforce a call limit before sending. Revisit when a host needs to query
+  direct calls across requests or restarts.
 - **Seeding the registry from a node's own local copy** — a node never coerces
   the shared registry to a copy of its own; the refresh follows the one shared
   upstream, and an explicit sync is what mirrors a vendored file into a database
