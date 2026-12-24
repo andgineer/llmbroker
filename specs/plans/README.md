@@ -20,12 +20,6 @@ The order is priority. The retry deadline precedes futile wait, and the catalog 
 check precedes upgrade notices. No rows need a joint release. For a functional item, settle
 its public contract and tests before handing it to an implementer.
 
-Provider APIs shipped and all three hosts have upgraded. The [host handout](../archive/provider-apis.md)
-and [original architecture proposal](../archive/architecture-simplification.md) are archived.
-Revisit stream ownership if a cancellation or cleanup defect needs it. Revisit database
-rating storage if a host measures a problem reading ratings. Charging reader pauses to a
-stream's budget would change the [existing deadline contract](../reference/decisions.md#a-budget-is-provider-time-not-wall-clock).
-
 ## Detail horizon
 
 The queue is ordered work, not a set of implementation briefs that may be handed to

@@ -302,7 +302,8 @@ branching and test combinations are added. Potential savings in buffered text,
 unused provider output and resource lifetime provide no practical benefit worth
 that split for this package's intended use. The refactoring is therefore rejected
 as unhelpful, not deferred pending measurements. Consolidating duplicated lifecycle
-and settlement code while preserving the existing stream contract remains valid.
+and settlement code while preserving the existing stream contract remains valid; what
+would justify it is a cancellation or cleanup defect that the split ownership caused.
 
 ---
 
@@ -1278,6 +1279,12 @@ Mechanisms weighed and dropped that do not attach to a decision above.
   rates the others down for that task, which is what a per-operation score is for, or
   sets their answer aside itself. What would reopen it is a measured wait a reader
   notices while a set-aside answer is being replaced.
+- **A rating kept as an updated score on the call row** in the database backends — it
+  saves the read-time join and costs the append-only journal: each driver gains a
+  mutation, while the file store still has to append and project, so the two shapes
+  answer one query by different means
+  ([`a-rating-names-the-call-it-rates`](#a-rating-names-the-call-it-rates)). What would
+  reopen it is a host measuring a problem reading ratings.
 - **A rate-limit streak decay** — shortening the backoff exponent with time rather
   than only on a success. A tight caller budget does drive the exponent up
   ([`../../bench/runs/cooldowns.md`](../../bench/runs/cooldowns.md): 60 → 480 s at a

@@ -144,7 +144,8 @@ Any request to implement a plan — "выполни очередной план"
    entry is written only when a plausible alternative can be named in it.
 8. **Never delete the plan file.** It is the review artifact: the reviewer reads the diff against
    it. Deletion happens only after review and merge, when the maintainer asks — then the file and
-   its row in `specs/plans/README.md` go together.
+   its row in `specs/plans/README.md` go together. There is no archive: a finished or
+   superseded plan is deleted, and what outlives it is already in `specs/reference/`.
 9. **Close with a review handover** — in the final message *and* appended to the plan file as a
    `## Handover` section, so it outlives the session: which plan sections are done, what was done
    differently from the plan and why (stale plan, code disagreed, a better route), what was

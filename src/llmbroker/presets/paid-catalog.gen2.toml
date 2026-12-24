@@ -45,6 +45,7 @@ base_url    = "https://api.openai.com/v1"
 api         = "responses"                                    # tools on its newest models
 api_key_ref = "OPENAI_API_KEY"
 key_help    = "Create a key at https://platform.openai.com/api-keys (paid)."
+# GPT-6.2 refuses reasoning effort "none"; "low" to "max" work (Sol measured 2026-12-07, Astra not probed).
 
   [[provider.models]]
   alias    = "gpt"
