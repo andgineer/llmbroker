@@ -27,22 +27,22 @@
 | src/llmbroker/broker/report.py            |       25 |        0 |    100% |           |
 | src/llmbroker/broker/result.py            |      143 |        3 |     98% |202, 218, 220 |
 | src/llmbroker/broker/route\_state.py      |       52 |        0 |    100% |           |
-| src/llmbroker/broker/router.py            |      303 |       20 |     93% |120, 214-215, 219, 328-330, 373, 381-385, 410, 470-471, 600-601, 746-747 |
+| src/llmbroker/broker/router.py            |      304 |       20 |     93% |120, 214-215, 219, 328-330, 373, 381-385, 410, 470-471, 602-603, 749-750 |
 | src/llmbroker/broker/source.py            |       48 |        2 |     96% |     29-30 |
 | src/llmbroker/broker/stamps.py            |       35 |        3 |     91% | 42, 56-57 |
 | src/llmbroker/broker/stats.py             |       15 |        0 |    100% |           |
 | src/llmbroker/broker/stream\_owner.py     |      404 |       11 |     97% |83, 85, 94, 115, 339, 355, 492, 501, 503, 536, 556 |
-| src/llmbroker/broker/streaming.py         |      250 |       14 |     94% |198-199, 279-289, 336-337 |
+| src/llmbroker/broker/streaming.py         |      257 |       14 |     95% |203-204, 287-297, 344-345 |
 | src/llmbroker/broker/verdict.py           |       37 |        0 |    100% |           |
-| src/llmbroker/chat.py                     |      134 |        5 |     96% |41, 76-77, 237-238 |
+| src/llmbroker/chat.py                     |      134 |        5 |     96% |41, 76-77, 257-258 |
 | src/llmbroker/cli.py                      |       82 |        3 |     96% |   100-102 |
-| src/llmbroker/direct.py                   |      118 |        4 |     97% |86, 153, 157-158 |
-| src/llmbroker/exceptions.py               |       50 |        0 |    100% |           |
+| src/llmbroker/direct.py                   |      160 |        4 |     98% |137, 221, 225-226 |
+| src/llmbroker/exceptions.py               |       51 |        0 |    100% |           |
 | src/llmbroker/home.py                     |       60 |        7 |     88% |24-25, 28-29, 31, 41-42 |
 | src/llmbroker/http\_status.py             |       15 |        0 |    100% |           |
 | src/llmbroker/integrations/alembic.py     |        2 |        0 |    100% |           |
 | src/llmbroker/journal\_policy.py          |       18 |        0 |    100% |           |
-| src/llmbroker/models.py                   |      231 |        0 |    100% |           |
+| src/llmbroker/models.py                   |      233 |        0 |    100% |           |
 | src/llmbroker/mongodb/driver.py           |       89 |        4 |     96% |22, 64, 183-184 |
 | src/llmbroker/mongodb/registry.py         |        6 |        0 |    100% |           |
 | src/llmbroker/mongodb/secrets.py          |        6 |        0 |    100% |           |
@@ -67,11 +67,11 @@
 | src/llmbroker/tool\_loop.py               |       48 |        1 |     98% |        33 |
 | src/llmbroker/util/atomic.py              |       17 |        3 |     82% |     29-31 |
 | src/llmbroker/vault/secrets.py            |       29 |        3 |     90% | 26, 62-63 |
-| src/llmbroker/wire/chat\_completions.py   |       52 |        0 |    100% |           |
-| src/llmbroker/wire/protocol.py            |       10 |        0 |    100% |           |
-| src/llmbroker/wire/responses.py           |      140 |        3 |     98% |43, 53, 104 |
-| src/llmbroker/wire/usage.py               |       15 |        0 |    100% |           |
-| **TOTAL**                                 | **5242** |  **132** | **97%** |           |
+| src/llmbroker/wire/chat\_completions.py   |       54 |        0 |    100% |           |
+| src/llmbroker/wire/protocol.py            |       11 |        0 |    100% |           |
+| src/llmbroker/wire/responses.py           |      143 |        3 |     98% |43, 53, 104 |
+| src/llmbroker/wire/usage.py               |       40 |        0 |    100% |           |
+| **TOTAL**                                 | **5326** |  **132** | **98%** |           |
 
 
 ## Setup coverage badge
