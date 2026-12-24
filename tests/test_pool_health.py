@@ -34,14 +34,6 @@ def _broker(tmp_path, *entries, present=(), keys=""):
     )
 
 
-class _ListingSecrets(DictSecrets):
-    """A backend that can say which refs it holds — AWS, Vault, a DB. What an
-    installation with per-user keys needs before it can be measured at all."""
-
-    async def refs(self, prefix=""):
-        return frozenset(r for r in self._mapping if r.startswith(prefix))
-
-
 # ── The snapshot is a mapping and carries the pool-wide facts ────────────────
 
 
@@ -316,7 +308,7 @@ async def test_a_key_belonging_to_one_caller_still_counts_its_provider(tmp_path,
     shared ring proves nothing. Such an installation serves every request it is
     handed, so reporting it dead would be false — and would freeze the removal alarm
     at zero, where a curated removal could never move it again."""
-    secrets = _ListingSecrets({"alice/A": "sk", "bob/A": "sk"})
+    secrets = DictSecrets({"alice/A": "sk", "bob/A": "sk"})
     async with AsyncBroker(
         registry=_registry(tmp_path, ("a", "A"), ("b", "B")),
         secrets=secrets,
@@ -335,11 +327,11 @@ async def test_a_key_belonging_to_one_caller_still_counts_its_provider(tmp_path,
 
 
 async def test_a_backend_that_cannot_list_sees_only_the_shared_key(tmp_path):
-    """The honest narrowing: an environment-backed store has nothing to enumerate,
-    and it is never where per-user keys live."""
+    """The honest narrowing: a plain function answers for one name at a time, so a key
+    held for a single caller is invisible until that caller arrives."""
     async with AsyncBroker(
         registry=_registry(tmp_path, ("a", "A")),
-        secrets=DictSecrets({"alice/A": "sk"}),
+        secrets={"alice/A": "sk"}.__getitem__,
         store=InMemoryStore(),
         sync=None,
     ) as broker:
@@ -350,7 +342,7 @@ async def test_a_backend_that_cannot_list_sees_only_the_shared_key(tmp_path):
 async def test_a_scoped_ref_nothing_pools_is_not_counted(tmp_path):
     """The measure follows the registry: a caller's key for a ref no entry names
     cannot make a provider appear."""
-    secrets = _ListingSecrets({"alice/GHOST": "sk", "A": "sk"})
+    secrets = DictSecrets({"alice/GHOST": "sk", "A": "sk"})
     async with AsyncBroker(
         registry=_registry(tmp_path, ("a", "A")),
         secrets=secrets,

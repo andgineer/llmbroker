@@ -189,14 +189,21 @@ want it — which is what saves a metered API from one call per ref per caller. 
 caller that arrives between rebuilds is answered from that same listing rather than
 going to the store itself: a deployment meeting new users constantly would otherwise
 pay a round trip per user per ref, which is the shape the listing exists to remove. A
-backend that cannot is asked ref by ref instead, and an environment-backed store is
-content that way: reading from it costs nothing, so a listing would save nothing.
-What it gives up is the second use of a listing — the health measure reads it to see
-the keys held for a single caller, so an installation resolving its secrets from the
-environment is measured on its shared keys alone
-([`selection.md`](selection.md)). That combination does not arise: an installation
-that gives its users keys of their own keeps them in a store, not in its process
-environment.
+backend that cannot — a plain function answering for one name at a time — is asked ref
+by ref instead. What it gives up is the second use of a listing: the health measure
+reads it to see the keys held for a single caller, so such an installation is measured
+on its shared keys alone ([`selection.md`](selection.md)).
+
+**The environment-backed resolver lists too, and the reason is composition, not read
+cost.** A host that keeps its users' keys in its own database and the server's in the
+environment writes one secrets object over both, and must answer the listing for both
+halves; without one from the resolver it would re-read the environment itself and
+re-state the rule of what counts as a key.
+
+**A listing names every ref a read would answer for.** A ref left out is never read, so
+a key missing from the listing is a key nobody can pay with. The zero-dependency
+resolvers also leave a blank value out, since it is no key (invariant 21); a store that
+lists names without their values cannot, and there the read is what finds it blank.
 
 Nothing a listing or a read raises reaches a caller: it is logged and the ref is read
 as unset, because a key nobody can fetch must not turn into a failed call

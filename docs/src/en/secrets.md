@@ -38,6 +38,27 @@ The broker's `secrets=` parameter also accepts a synchronous or asynchronous
 function of the form `(name) -> value`. This provides a small interface for
 custom storage.
 
+A function cannot say which keys it holds, so [pool health](monitoring.md#pool-health)
+counts only the shared ones. If your storage also holds [per-user keys](#per-user),
+pass an object with two asynchronous methods instead: `resolve` returns one key, and
+`refs` lists the names of all keys that `resolve` can return. `Secrets` and
+`DictSecrets` have both methods, so your object can build on them. This one keeps user
+keys in the application's database and shared keys in the environment:
+
+```python
+class AppSecrets:
+    def __init__(self):
+        self._server = llmbroker.Secrets(".env")
+
+    async def resolve(self, name: str) -> str:
+        if "/" in name:
+            return await load_user_key(name)  # KeyError if there is none
+        return await self._server.resolve(name)
+
+    async def refs(self, prefix: str = "") -> frozenset[str]:
+        return await self._server.refs(prefix) | await list_user_keys(prefix)
+```
+
 ## AWS Secrets Manager
 
 Install the `llmbroker[aws]` optional dependencies. See
@@ -90,7 +111,7 @@ Keys stored this way are lost when the `llmbroker_*` tables are dropped, which i
 how an llmbroker release that changes the schema is installed. Export them first;
 see [Upgrading llmbroker](server.md#upgrade).
 
-## A key per user
+## A key per user {#per-user}
 
 In a multi-user application, the broker looks for a user-specific key before the
 shared key. Store a user key as `<scope>/<key name>`, for example

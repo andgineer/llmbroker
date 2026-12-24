@@ -331,6 +331,30 @@ def test_broker_sync_refuses_a_path_source(tmp_path):
     assert [e["name"] for e in tomllib.loads(registry.path.read_text())["llms"]] == ["p1"]
 
 
+def test_broker_rebuild_pays_with_a_key_added_after_provisioning(tmp_path):
+    """p2 outranks p1, so it answers as soon as its key is read; p1 answering keeps the
+    pool from exhausting, which would re-read the keys on its own."""
+    f = tmp_path / "llms.toml"
+    f.write_text(
+        '[[llms]]\nname="p1"\nbase_url="https://x/v1"\nmodel="m1"\napi_key_ref="K1"\nweight=0.1\n'
+        '[[llms]]\nname="p2"\nbase_url="https://y/v1"\nmodel="m2"\napi_key_ref="K2"\nweight=0.9\n'
+    )
+    secrets = DictSecrets({"K1": "one"})
+    with (
+        Broker(
+            registry=FileRegistry(f), secrets=secrets, store=InMemoryStore(), sync=None
+        ) as broker,
+        patch("llmbroker.chat.httpx.AsyncClient", return_value=_http_ok()),
+    ):
+        assert broker.ask("q").llm_name == "p1"
+
+        secrets._mapping["K2"] = "two"
+        assert broker.ask("q").llm_name == "p1"
+
+        broker.rebuild()
+        assert broker.ask("q").llm_name == "p2"
+
+
 def test_a_scoped_caller_reaches_the_async_side(tmp_path):
     """Broker.for_scope mirrors the async caller, scope and all."""
     db = str(tmp_path / "b.db")

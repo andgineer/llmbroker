@@ -52,9 +52,9 @@ all is a regression, and every regression is one of three kinds:
   after the release;
 - **a host test coupled to llmbroker internals** — the host repo fixes its test.
 
-For the last two the handover names the test, the cause and the host-side change, and the host
-adopts it after the release; a `[[host.accepted]]` entry in `downstream.toml` silences one that
-would otherwise be reported on every later run. The runner never edits a host.
+For the last two an upgrade plan in the host's repository names the test, the cause and the
+host-side change, and the host adopts it after the release; a `[[host.accepted]]` entry in
+`downstream.toml` silences one that would otherwise be reported on every later run. The runner never edits a host.
 
 **Never call `pytest` directly for a whole run — always `invoke test`.** It runs the suite
 twice: once on this platform's clock, then again with `-p coarse_clock` (`tests/`), which
@@ -150,17 +150,18 @@ Any request to implement a plan — "выполни очередной план"
    done differently from the plan and why (stale plan, code disagreed, a better route), what was
    deliberately left out, decisions taken during implementation that the plan did not make, and
    the gate results, with `invoke downstream` stated per host. This is what the reviewer reads
-   first. **Append a `## Handover` section to the plan file only when `invoke downstream` reports
-   a regression or a host has something to change**, so that it outlives the session: each
-   regression classified as one of the three kinds above, and for an intended change or a coupled
-   host test, the host test, why it breaks, and the host-side change. Otherwise the plan file gets
-   nothing.
+   first. **When `invoke downstream` reports a regression a host must adopt, or a host can now
+   change something, write an llmbroker upgrade plan in that host's own plans directory**
+   (uncommitted, following that repository's conventions): the release it waits for, the exact
+   host-side change, and for a regression the host test, its kind and why it breaks. If the host
+   already has an open llmbroker upgrade plan, extend it. The plan file here gets nothing, so it
+   can be deleted without losing host work.
 
 ## Reviewing an implemented plan
 
-1. Read the plan and the handover first — the implementer's final message, plus the plan's
-   `## Handover` section where there is one — then the diff against them. The plan is the contract;
-   the handover already answers "why is this different", so those are not findings.
+1. Read the plan and the handover first — the implementer's final message, plus any
+   upgrade plan written in a host's repository — then the diff against them. The plan is the
+   contract; the handover already answers "why is this different", so those are not findings.
 2. **Stay inside the diff.** Adjacent modules are out of scope — name a problem you notice there in
    one line and move on. Hunting in them manufactures findings without end.
 3. **A finding needs a failure scenario you can show.** Run it. Without a repro it is an

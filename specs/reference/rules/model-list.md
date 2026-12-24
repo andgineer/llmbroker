@@ -410,9 +410,10 @@ answers which refs are held, so a ref nobody has a key for costs no read however
 many callers ask for it; a value is read on first use and dropped at the next
 rebuild, which is how a value an admin replaces takes effect within one period.
 A backend that cannot enumerate is asked ref by ref instead
-([`backends.md`](backends.md)). A key a provider has just rejected is dropped at
-once, and a rebuild that re-reads the same value keeps the rejection
-([`selection.md`](selection.md)).
+([`backends.md`](backends.md)). A sync reads the shared keys afresh for its report
+too, so a key stored since the last rebuild is not reported missing. A key a
+provider has just rejected is dropped at once, and a rebuild that re-reads the same
+value keeps the rejection ([`selection.md`](selection.md)).
 
 **The pool-health alarm rides the rebuild too**, so the usable-provider count and
 the missing-key report describe the last rebuild and nothing older

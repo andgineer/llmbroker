@@ -63,6 +63,35 @@ def test_dict_secrets_missing_raises():
         asyncio.run(DictSecrets({}).resolve("K"))
 
 
+def test_dict_secrets_blank_value_counts_as_unset():
+    secrets = DictSecrets({"EMPTY": "", "BLANK": "  \t", "K": "v"})
+    for ref in ("EMPTY", "BLANK"):
+        with pytest.raises(KeyError):
+            asyncio.run(secrets.resolve(ref))
+    assert asyncio.run(secrets.refs()) == frozenset({"K"})
+
+
+def test_dict_secrets_listing_is_narrowed_by_the_prefix():
+    secrets = DictSecrets({"SHARED": "s", "alice/OWN": "a", "bob/OWN": "b"})
+    assert asyncio.run(secrets.refs()) == frozenset({"SHARED", "alice/OWN", "bob/OWN"})
+    assert asyncio.run(secrets.refs("alice/")) == frozenset({"alice/OWN"})
+
+
+def test_read_only_batteries_can_list_and_a_plain_function_cannot():
+    assert isinstance(Secrets(), EnumerableSecretsProtocol)
+    assert isinstance(DictSecrets({}), EnumerableSecretsProtocol)
+    assert not isinstance(as_secrets(lambda ref: ref), EnumerableSecretsProtocol)
+
+
+def test_env_secrets_list_the_environment_without_blank_exports(monkeypatch):
+    monkeypatch.setenv("LISTED_KEY", "v")
+    monkeypatch.setenv("LISTED_BLANK", "  ")
+    monkeypatch.setenv("LISTED_EMPTY", "")
+    monkeypatch.setenv("UNRELATED_KEY", "v")
+    assert asyncio.run(Secrets().refs("LISTED_")) == frozenset({"LISTED_KEY"})
+    assert {"LISTED_KEY", "UNRELATED_KEY"} <= asyncio.run(Secrets().refs())
+
+
 def test_callable_adapter_sync():
     secrets = as_secrets(lambda ref: f"resolved-{ref}")
     assert asyncio.run(secrets.resolve("X")) == "resolved-X"

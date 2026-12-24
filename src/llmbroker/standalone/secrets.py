@@ -71,27 +71,48 @@ class Secrets:
         # must leave the model keyless, not hand the provider an empty credential.
         return self._file_mapping(self._env_file).get(ref) or None
 
-    async def resolve(self, ref: str) -> str:
+    def _lookup(self, ref: str) -> str | None:
         # A blank export is as unset as no export at all: whitespace admitted here
         # would put a model with no credential into the pool (invariant 21).
         value = os.environ.get(ref)
         if value is None or not value.strip():
             value = self._from_file(ref)
-        if value is None or not value.strip():
+        return value if value is not None and value.strip() else None
+
+    async def resolve(self, ref: str) -> str:
+        value = self._lookup(ref)
+        if value is None:
             raise KeyError(f"Secrets: env var {ref!r} is not set")
         return value
 
+    async def refs(self, prefix: str = "") -> frozenset[str]:
+        """Every name ``resolve`` answers for; Windows spells environment names uppercase."""
+        names = set(os.environ)
+        if self._env_file is not None:
+            names.update(self._file_mapping(self._env_file))
+        return frozenset(
+            name for name in names if name.startswith(prefix) and self._lookup(name) is not None
+        )
+
 
 class DictSecrets:
-    """Read-only secrets resolver backed by an in-memory mapping (tests / preloaded keys)."""
+    """Read-only secrets resolver backed by an in-memory mapping (tests / preloaded keys).
+    A blank value counts as absent."""
 
     def __init__(self, mapping: dict[str, str]) -> None:
         self._mapping = dict(mapping)
 
     async def resolve(self, ref: str) -> str:
-        if ref not in self._mapping:
+        value = self._mapping.get(ref, "")
+        if not value.strip():
             raise KeyError(f"DictSecrets: ref {ref!r} not found")
-        return self._mapping[ref]
+        return value
+
+    async def refs(self, prefix: str = "") -> frozenset[str]:
+        """Every name ``resolve`` answers for."""
+        return frozenset(
+            ref for ref, value in self._mapping.items() if ref.startswith(prefix) and value.strip()
+        )
 
 
 class _CallableSecrets:

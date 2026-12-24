@@ -133,6 +133,14 @@ If an automatic update fails, the broker logs a warning and continues with the
 existing configuration. An explicit `broker.sync(...)` reports the failure to
 the caller as an exception.
 
+To make a key that has just been saved take effect at once, call
+`broker.rebuild()`. It re-reads the keys and the stored model list without
+fetching a new list:
+
+```python
+broker.rebuild()
+```
+
 If the maintained list has not changed, the local file is not rewritten. Its
 contents and modification time remain unchanged.
 

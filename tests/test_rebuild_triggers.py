@@ -18,7 +18,7 @@ from llmbroker.broker.broker import AsyncBroker
 from llmbroker.exceptions import NoLLMAvailableError
 from llmbroker.models import LLMConfig
 from llmbroker.sqlite import Registry as SqliteRegistry
-from llmbroker.standalone.secrets import DictSecrets
+from llmbroker.standalone.secrets import DictSecrets, Secrets
 from llmbroker.standalone.store import InMemoryStore
 
 _PATCH = "llmbroker.broker.router.call_provider"
@@ -296,6 +296,133 @@ async def test_an_explicit_sync_always_rebuilds(tmp_path, monkeypatch):
             await broker.sync("freetier")
             await broker.sync("freetier")  # a no-op sync rebuilds too
         assert rebuilds == 2
+
+
+async def test_a_sync_report_sees_a_key_set_since_the_last_rebuild(tmp_path, monkeypatch):
+    """One key arrives with a provider the list has just gained, the other for a model
+    already waiting for it; the rebuild after the sync pays with both."""
+    entry = '[[llms]]\nname="{0}"\nbase_url="https://x/v1"\nmodel="m"\napi_key_ref="{0}"\n'
+    served = [entry.format("X_OLD")]
+    monkeypatch.setattr(presets, "fetch_preset_text", lambda _name: served[0])
+    env = tmp_path / ".env"
+    env.write_text("X_OLD=\n")
+    async with AsyncBroker(
+        home=tmp_path, secrets=Secrets(env), store=InMemoryStore(), sync_interval=None
+    ) as broker:
+        report = await broker.sync("freetier")
+        assert [k.api_key_ref for k in report.pending_keys] == ["X_OLD"]
+        await broker.ensure_pool()
+
+        env.write_text("X_OLD=old\nX_NEW=new\n")
+        served[0] += entry.format("X_NEW")
+        report = await broker.sync("freetier")
+        assert report.pending_keys == ()
+        assert (await broker.snapshot()).missing_keys == ()
+
+
+async def test_a_key_saved_after_a_sync_reaches_direct_with_no_pool_live(tmp_path):
+    """No rebuild follows a sync here, so nothing the report read may outlive it."""
+    env = tmp_path / ".env"
+    env.write_text("K=key\n")
+    async with AsyncBroker(
+        home=tmp_path,
+        secrets=Secrets(env),
+        store=InMemoryStore(),
+        sync_interval=None,
+        direct=[_cfg("paid", "X_PAID")],
+    ) as broker:
+        await broker.sync("freetier")
+        env.write_text("K=key\nX_PAID=paid-key\n")
+        _, key = await broker.llms.resolve_direct(name="paid")
+        assert key == "paid-key"
+
+
+async def test_a_sync_on_a_live_pool_lists_the_store_once(tmp_path):
+    secrets = _ListingSecrets({"K": "key"})
+    async with AsyncBroker(
+        home=tmp_path, secrets=secrets, store=InMemoryStore(), sync_interval=None
+    ) as broker:
+        await broker.sync("freetier")
+        await broker.ensure_pool()
+        before = secrets.listings
+        await broker.sync("freetier")
+        assert secrets.listings == before + 1
+
+
+async def test_a_key_rejected_during_a_sync_does_not_lose_the_new_model_list(tmp_path, monkeypatch):
+    """The report's key read precedes the merge, so a failure there would drop the update."""
+    entry = '[[llms]]\nname="{0}"\nbase_url="https://x/v1"\nmodel="m"\napi_key_ref="{0}"\n'
+    served = [entry.format("A") + entry.format("B")]
+    monkeypatch.setattr(presets, "fetch_preset_text", lambda _name: served[0])
+
+    class _RejectsMidRead(DictSecrets):
+        ring = None
+
+        async def resolve(self, ref):
+            if ref == "A" and self.ring is not None:
+                ring, self.ring = self.ring, None
+                assert await ring.resolve("B") == "b"
+                ring.forget("B")
+            return await super().resolve(ref)
+
+    secrets = _RejectsMidRead({"A": "a", "B": "b", "NEW": "new"})
+    async with AsyncBroker(
+        home=tmp_path, secrets=secrets, store=InMemoryStore(), sync_interval=None
+    ) as broker:
+        await broker.sync("freetier")
+        await broker.ensure_pool()
+        ring = broker._shared_ring
+        await ring.payable(["A", "B"])
+        ring.forget("A")
+
+        served[0] += entry.format("NEW")
+        secrets.ring = ring
+        await broker.sync("freetier")
+
+        assert [c.name for c in await broker._registry.load()] == ["A", "B", "NEW"]
+        assert (await broker.snapshot())["NEW"].has_key
+        assert await ring.resolve("B") is None
+
+
+async def test_a_broker_over_the_environment_lists_once_per_rebuild(tmp_path, monkeypatch):
+    """The default resolver takes the same path as any enumerable store: one listing per
+    rebuild, a read only for a name it holds, and the keys it always resolved."""
+
+    class _Counting(Secrets):
+        listings = 0
+
+        def __init__(self, env_file):
+            super().__init__(env_file)
+            self.reads: list[str] = []
+
+        async def refs(self, prefix=""):
+            self.listings += 1
+            return await super().refs(prefix)
+
+        async def resolve(self, ref):
+            self.reads.append(ref)
+            return await super().resolve(ref)
+
+    monkeypatch.setenv("X_ENV", "from-env")
+    env = tmp_path / ".env"
+    env.write_text("X_FILE=from-file\nX_LATER=\n")
+    secrets = _Counting(env)
+    refs = ("X_ENV", "X_FILE", "X_LATER")
+    registry = _CountingRegistry([_cfg(ref.lower(), ref) for ref in refs])
+    async with _broker(registry, secrets=secrets, sync_interval=None) as broker:
+        await broker.ensure_pool()
+        assert secrets.listings == 1
+        assert sorted(secrets.reads) == ["X_ENV", "X_FILE"]
+        assert {r: await broker._shared_ring.resolve(r) for r in refs} == {
+            "X_ENV": "from-env",
+            "X_FILE": "from-file",
+            "X_LATER": None,
+        }
+
+        env.write_text("X_FILE=from-file\nX_LATER=filled-in-later\n")
+        await broker.rebuild()
+        assert secrets.listings == 2
+        assert await broker._shared_ring.resolve("X_LATER") == "filled-in-later"
 
 
 async def test_a_key_stored_while_the_pool_is_exhausted_answers_the_same_call(monkeypatch):

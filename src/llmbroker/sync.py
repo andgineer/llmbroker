@@ -551,6 +551,10 @@ class Broker:
     def sync(self, source: str | None = None) -> SyncReport | None:
         return self._run(self._async.sync(source))
 
+    def rebuild(self) -> None:
+        """Re-read every caller's keys, the registry and quality now, fetching no model list."""
+        self._run(self._async.rebuild())
+
     @property
     def last_sync_report(self) -> SyncReport | None:
         return self._async.last_sync_report

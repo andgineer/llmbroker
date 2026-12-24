@@ -105,16 +105,20 @@ class KeyRing:
         self._values.clear()
         self._missing.clear()
         self._known = known
-        self._rejected = {
-            ref: value
-            for ref, value in self._rejected.items()
-            if await self._read(self._own_ref(ref)) == value
-        }
+        # A call may reject a key while this awaits: over a copy, and only the value
+        # compared is cleared, never a newer rejection of the same ref.
+        for ref, value in list(self._rejected.items()):
+            current = await self._read(self._own_ref(ref))
+            if current != value and self._rejected.get(ref) == value:
+                del self._rejected[ref]
 
     async def _read(self, ref: str) -> str | None:
         """One lookup, skipped entirely for a ref the listing did not name. Anything it
         raises is logged and read as unset: a key nobody can fetch may not fail a call."""
-        if not ref or (self._known is not None and ref not in self._known):
+        if not ref:
+            return None
+        # Windows resolves an environment name in any case but lists it uppercased.
+        if self._known is not None and self._known.isdisjoint((ref, ref.upper())):
             return None
         try:
             return await resolve_ref(self._secrets, ref)

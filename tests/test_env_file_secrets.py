@@ -97,6 +97,50 @@ def test_file_is_reread_when_it_changes(tmp_path):
     assert asyncio.run(secrets.resolve("K")) == "filled-in-later"
 
 
+def test_the_listing_names_exactly_what_resolves(tmp_path, monkeypatch):
+    monkeypatch.setenv("X_BOTH", "from-env")
+    monkeypatch.setenv("X_BLANK_EXPORT", "  ")
+    monkeypatch.setenv("X_FILE_BEHIND_BLANK", "")
+    monkeypatch.setenv("X_ENV_OVER_BARE", "from-env")
+    env = tmp_path / ".env"
+    env.write_text(
+        "X_BOTH=from-file\nX_FILE_BEHIND_BLANK=from-file\nX_ENV_OVER_BARE=\n"
+        'X_FILE=from-file\nX_BARE=\nX_QUOTED_BLANK="  "\nOTHER=from-file\n'
+    )
+    secrets = Secrets(env)
+
+    async def run():
+        listed = await secrets.refs("X_")
+        assert listed == {"X_BOTH", "X_FILE_BEHIND_BLANK", "X_ENV_OVER_BARE", "X_FILE"}
+        assert "OTHER" in await secrets.refs()
+        assert {ref: await secrets.resolve(ref) for ref in listed} == {
+            "X_BOTH": "from-env",
+            "X_FILE_BEHIND_BLANK": "from-file",
+            "X_ENV_OVER_BARE": "from-env",
+            "X_FILE": "from-file",
+        }
+        for ref in ("X_BLANK_EXPORT", "X_BARE", "X_QUOTED_BLANK", "X_NOWHERE"):
+            with pytest.raises(KeyError):
+                await secrets.resolve(ref)
+
+    asyncio.run(run())
+
+
+def test_the_listing_re_reads_a_file_changed_on_disk(tmp_path):
+    env = tmp_path / ".env"
+    secrets = Secrets(env)
+    assert asyncio.run(secrets.refs("X_")) == frozenset()
+
+    env.write_text("X_A=\n")
+    assert asyncio.run(secrets.refs("X_")) == frozenset()
+
+    env.write_text("X_A=filled-in-later\nX_B=b\n")
+    assert asyncio.run(secrets.refs("X_")) == frozenset({"X_A", "X_B"})
+
+    env.unlink()
+    assert asyncio.run(secrets.refs("X_")) == frozenset()
+
+
 def test_quickstart_skeleton_leaves_the_model_inactive(tmp_path, monkeypatch):
     """The whole generated skeleton, nothing filled in: the pool must be empty of
     keys, not full of models routing with an empty credential."""

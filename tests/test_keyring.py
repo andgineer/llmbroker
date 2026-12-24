@@ -1,8 +1,10 @@
 """KeyRing: the keys one caller may pay with — its own scope's first, the shared
 ring's otherwise, each read once and held."""
 
+import asyncio
+
 from llmbroker.broker.keyring import KeyRing, known_refs
-from llmbroker.standalone.secrets import DictSecrets
+from llmbroker.standalone.secrets import DictSecrets, as_secrets
 
 
 class _BlankSecrets:
@@ -76,6 +78,63 @@ async def test_a_rejection_clears_once_the_value_behind_it_changes():
     secrets._mapping["K"] = "fresh"
     await ring.refresh(None)
     assert await ring.resolve("K") == "fresh"
+
+
+class _HeldRead(DictSecrets):
+    """Holds the first read of ``ref`` once armed, so a call can act in the middle."""
+
+    def __init__(self, mapping, ref):
+        super().__init__(mapping)
+        self._ref = ref
+        self.armed = False
+        self.inside = asyncio.Event()
+        self.go = asyncio.Event()
+
+    async def resolve(self, ref):
+        value = await super().resolve(ref)
+        if self.armed and ref == self._ref:
+            self.armed = False
+            self.inside.set()
+            await self.go.wait()
+        return value
+
+
+async def test_a_key_rejected_while_a_refresh_reads_stays_rejected():
+    secrets = _HeldRead({"A": "a", "B": "b"}, "A")
+    ring = KeyRing(secrets)
+    await ring.payable(["A", "B"])
+    ring.forget("A")
+
+    secrets.armed = True
+    refresh = asyncio.create_task(ring.refresh(None))
+    await secrets.inside.wait()
+    assert await ring.resolve("B") == "b"
+    ring.forget("B")
+    secrets.go.set()
+    await refresh
+
+    assert await ring.payable(["A", "B"]) == frozenset()
+
+
+async def test_a_refresh_does_not_clear_a_newer_rejection_of_the_same_ref():
+    """Two refreshes overlap: the second takes the replaced key, a provider rejects that
+    one too, and the first then finishes comparing the value it started with."""
+    secrets = _HeldRead({"K": "dead"}, "K")
+    ring = KeyRing(secrets)
+    await ring.payable(["K"])
+    ring.forget("K")
+
+    secrets._mapping["K"] = "dead-too"
+    secrets.armed = True
+    slow = asyncio.create_task(ring.refresh(None))
+    await secrets.inside.wait()
+    await ring.refresh(None)
+    assert await ring.resolve("K") == "dead-too"
+    ring.forget("K")
+    secrets.go.set()
+    await slow
+
+    assert await ring.resolve("K") is None
 
 
 async def test_a_rejection_lands_in_the_ring_that_handed_the_value_over():
@@ -201,7 +260,25 @@ async def test_a_listing_that_raises_leaves_the_ring_answering_from_the_store():
 
 
 async def test_a_backend_that_cannot_list_is_asked_ref_by_ref():
-    assert await known_refs(DictSecrets({"A": "a"})) is None
+    secrets = as_secrets({"A": "a"}.__getitem__)
+    assert await known_refs(secrets) is None
+    ring = KeyRing(secrets)
+    await ring.refresh(None)
+    assert await ring.payable(["A", "B"]) == frozenset({"A"})
+
+
+async def test_a_listing_that_uppercases_names_does_not_hide_a_ref_in_another_case():
+    """A Windows environment answers for a name in any case and lists it in upper case."""
+
+    class _WindowsEnvironment(_CountingSecrets):
+        async def resolve(self, ref):
+            return await super().resolve(ref.upper())
+
+    secrets = _WindowsEnvironment({"MY_KEY": "k"})
+    ring = KeyRing(secrets)
+    await ring.refresh(await known_refs(secrets))
+    assert await ring.payable(["my_key", "other"]) == frozenset({"my_key"})
+    assert secrets.reads == ["MY_KEY"]
 
 
 async def test_a_read_that_raises_is_read_as_unset_rather_than_surfacing():

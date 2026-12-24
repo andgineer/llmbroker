@@ -38,6 +38,28 @@ secrets = llmbroker.DictSecrets({"GROQ_API_KEY": "gsk_..."})
 В параметр `secrets=` также можно передать обычную синхронную или асинхронную
 функцию вида `(имя) -> значение`. Так можно подключить собственное хранилище.
 
+Функция не может сообщить, какие ключи у неё есть, поэтому
+[состояние пула](monitoring.md#pool-health) учитывает только общие. Если в вашем
+хранилище есть и [ключи пользователей](#per-user), передайте вместо функции объект с
+двумя асинхронными методами: `resolve` возвращает один ключ, а `refs` — имена всех
+ключей, которые может вернуть `resolve`. У `Secrets` и `DictSecrets` есть оба метода,
+поэтому свой объект можно построить на их основе. В этом примере ключи пользователей
+лежат в базе данных приложения, а общие — в окружении:
+
+```python
+class AppSecrets:
+    def __init__(self):
+        self._server = llmbroker.Secrets(".env")
+
+    async def resolve(self, name: str) -> str:
+        if "/" in name:
+            return await load_user_key(name)  # KeyError, если ключа нет
+        return await self._server.resolve(name)
+
+    async def refs(self, prefix: str = "") -> frozenset[str]:
+        return await self._server.refs(prefix) | await list_user_keys(prefix)
+```
+
 ## AWS Secrets Manager
 
 Установите дополнительные зависимости `llmbroker[aws]` (см.
@@ -91,7 +113,7 @@ llmbroker.AsyncBroker("postgresql://host/db", secrets=llmbroker.Secrets())
 а именно так устанавливается версия llmbroker, меняющая схему. Выгрузите их
 заранее, см. [Обновление llmbroker](server.md#upgrade).
 
-## Свой ключ на пользователя
+## Свой ключ на пользователя {#per-user}
 
 В многопользовательском приложении брокер сначала ищет ключ для текущего
 пользователя, а затем общий ключ. Пользовательский ключ хранится под именем

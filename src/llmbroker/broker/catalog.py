@@ -440,6 +440,8 @@ class Catalog:
     async def present_refs(self, refs: Iterable[str]) -> frozenset[str]:
         """Which of ``refs`` a key resolves for here — what a sync report describes,
         never what it decides on."""
+        # No listing: with no pool live, no rebuild follows to replace one that aged.
+        await self._ring.refresh(None)
         return await self._ring.payable(refs)
 
     async def seed_secrets(self, configs: Sequence[LLMConfig]) -> None:
