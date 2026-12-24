@@ -68,6 +68,14 @@ it without a second loop. Every round is still a direct call: it routes over not
 fails over to nothing and journals nothing, and what the loop hands back names no model
 — the caller named it. Tools ride a complete reply only; a direct stream carries none.
 
+**A direct stream carries its own token counts, readable however it ended.** It
+journals nothing, so the stream itself is the only place they can be found. They
+hold what has been reported so far and are final once the answer ends; after an
+error, a cancellation or an early close the last report stands. Closing never reads
+on to obtain one: the caller closes to stop the provider writing, and draining the
+answer would pay for the text it just refused. An answer refused as empty or
+unparsable raises, and the error carries what that answer reported spending.
+
 ## What the catalog carries
 
 **One line per distinct tier a provider genuinely has, and speed is one of the

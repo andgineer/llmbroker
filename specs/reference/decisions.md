@@ -474,6 +474,19 @@ loudly leaves the one real use — abandoning a stream that went wrong and scori
 it zero — working in the order a host already has to follow, since an abandoned
 stream must be closed anyway.
 
+### usage-keeps-the-providers-shape
+
+Three counts have common names across providers and get fields. Everything else a provider
+reports stays under its own name and its own parent, and a count it did not report is unknown.
+
+**Why:** providers add breakdowns faster than a library can name them, and the parent carries the
+meaning: the same detail name appears under both the input and the output. The alternatives are
+*common fields for cached and reasoning tokens*, which would state an equivalence between
+providers that they do not promise and still drop the next breakdown; *flattened dotted names*,
+a second spelling of the provider's vocabulary that every reader must undo; and *the raw usage
+object*, which would let a value no store can hold lose the journal row. Several reports in one
+stream are cumulative, so the latest value of each count stands and nothing is summed.
+
 ---
 
 ## Storage

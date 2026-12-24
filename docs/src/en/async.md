@@ -178,7 +178,12 @@ short and prefers another model for a similarly short call. An incomplete reply
 cannot be rated; calling `record_quality` on its object raises an exception.
 
 Before the first chunk, `llm_name` and `call_id` are `None` because the broker can
-still try another model. `usage` is populated after the reply is complete.
+still try another model. `usage` is populated after the reply is complete. If the
+reply is interrupted after its first chunk, `usage` holds whatever the provider had
+reported by then, and `llm_name` and `call_id` keep naming the model that was
+answering. If every model failed before returning text, all three stay `None`, and the counts of the
+failed attempts are in the journal. The fields of `usage` are described under
+[Token usage](monitoring.md#token-usage).
 
 A rating can also be recorded only after the reply is complete and the call is in
 the journal. Calling `record_quality` earlier raises `ValueError`. If the

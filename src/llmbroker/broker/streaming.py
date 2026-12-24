@@ -23,11 +23,16 @@ from llmbroker.chat import (
     parse_stream_chunk,
     unfinished_answer_error,
 )
-from llmbroker.exceptions import LLMTimeoutError, StreamInterruptedError
+from llmbroker.exceptions import (
+    InvalidProviderResponseError,
+    LLMTimeoutError,
+    StreamInterruptedError,
+)
 from llmbroker.http_status import ERROR_FLOOR
 from llmbroker.models import CallStatus, LLMConfig, Usage
 from llmbroker.protocols.store import StoreProtocol
 from llmbroker.wire.protocol import Wire, wire_for
+from llmbroker.wire.usage import merge_usage
 
 Produced = TypeVar("Produced")
 
@@ -257,7 +262,7 @@ async def stream_deltas(  # noqa: PLR0913
                 except StopAsyncIteration:
                     break
                 delta, usage, reason = parse_stream_chunk(chunk, model, wire)
-                progress.usage = usage or progress.usage
+                progress.usage = merge_usage(progress.usage, usage)
                 finish = reason or finish
                 if not delta:
                     continue
@@ -268,6 +273,9 @@ async def stream_deltas(  # noqa: PLR0913
                 provider_deadline += loop.time() - held
             if (unfinished := unfinished_answer_error(model, finish)) is not None:
                 raise unfinished
+    except InvalidProviderResponseError as exc:
+        exc.usage = progress.usage = merge_usage(progress.usage, exc.usage)
+        raise
     except TimeoutError:
         if progress.started:
             raise BudgetExhaustedError from None
@@ -369,18 +377,18 @@ async def stream_attempt(  # noqa: PLR0913
     except BudgetExhaustedError:
         outcome.settling = True
         outcome.verdict = BudgetExpired()
-        await exhausted(backend, attempt, timeout)
+        await exhausted(backend, attempt, progress, timeout)
     except FAILOVER_ERRORS as exc:
         outcome.settling = True
         await fail_stream(
             backend,
             attempt,
+            progress,
             exc,
             outcome,
             backoff=backoff,
             timeout=timeout,
             budget_bound=budget_bound,
-            started=progress.started,
         )
     except GeneratorExit:
         await stream_stopped(backend, attempt, progress, outcome)
@@ -427,7 +435,13 @@ async def stream_aborted(
     await backend.release(attempt.config)
     if isinstance(exc, Exception):
         outcome.crashed = exc
-        await backend.record(attempt, CallStatus.ERROR, error_detail=type(exc).__name__)
+        progress.receipt.usage = progress.usage
+        await backend.record(
+            attempt,
+            CallStatus.ERROR,
+            error_detail=type(exc).__name__,
+            usage=progress.usage,
+        )
 
 
 async def settle_stream(  # noqa: PLR0913
@@ -444,7 +458,13 @@ async def settle_stream(  # noqa: PLR0913
             empty_answer_error(attempt.config.name, NO_DELTA),
             budget_bound=False,
         )
-        await backend.dispose(attempt, verdict, backoff=backoff, timeout=timeout)
+        await backend.dispose(
+            attempt,
+            verdict,
+            backoff=backoff,
+            timeout=timeout,
+            usage=progress.usage,
+        )
         outcome.verdict = verdict.outcome
         return
     outcome.completed_at = time.monotonic()
@@ -453,8 +473,14 @@ async def settle_stream(  # noqa: PLR0913
     progress.receipt.acknowledged = await backend.finish_ok(attempt, progress.usage)
 
 
-async def exhausted(backend: StreamBackend, attempt: Attempt, timeout: float) -> NoReturn:
+async def exhausted(
+    backend: StreamBackend,
+    attempt: Attempt,
+    progress: StreamProgress,
+    timeout: float,
+) -> NoReturn:
     elapsed = time.monotonic() - attempt.t0
+    progress.receipt.usage = progress.usage
     await backend.dispose(
         attempt,
         Verdict(
@@ -464,6 +490,7 @@ async def exhausted(backend: StreamBackend, attempt: Attempt, timeout: float) ->
         ),
         backoff=backend.backoff(attempt.config.name),
         timeout=timeout,
+        usage=progress.usage,
     )
     raise LLMTimeoutError(
         f"{attempt.config.name}: the answer was still arriving {elapsed:.1f}s in, past"
@@ -474,18 +501,25 @@ async def exhausted(backend: StreamBackend, attempt: Attempt, timeout: float) ->
 async def fail_stream(  # noqa: PLR0913
     backend: StreamBackend,
     attempt: Attempt,
+    progress: StreamProgress,
     exc: Exception,
     outcome: Outcome,
     *,
     backoff: float,
     timeout: float,
     budget_bound: bool,
-    started: bool,
 ) -> None:
-    verdict = verdicts.classify(exc, budget_bound=budget_bound and not started)
-    await backend.dispose(attempt, verdict, backoff=backoff, timeout=timeout)
+    verdict = verdicts.classify(exc, budget_bound=budget_bound and not progress.started)
+    await backend.dispose(
+        attempt,
+        verdict,
+        backoff=backoff,
+        timeout=timeout,
+        usage=progress.usage,
+    )
     outcome.verdict = verdict.outcome
-    if started:
+    if progress.started:
+        progress.receipt.usage = progress.usage
         raise StreamInterruptedError(
             f"{attempt.config.name}: the stream died after it had already emitted"
             " deltas — no failover is possible once output has reached the caller",

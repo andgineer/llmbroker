@@ -1,10 +1,13 @@
 """Tests for the chat.py primitives and tool loop."""
 
 import json
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
+from typing import ForwardRef, get_args, get_type_hints
 
 import pytest
+from support import INVALID_COUNTS
 
 from llmbroker.chat import (
     _BODY_SNIPPET,
@@ -12,8 +15,9 @@ from llmbroker.chat import (
     parse_stream_chunk,
     retry_after_seconds,
 )
+from llmbroker.direct import DirectResult
 from llmbroker.exceptions import InvalidProviderResponseError
-from llmbroker.models import RESERVED_BODY_KEYS, LLMConfig
+from llmbroker.models import RESERVED_BODY_KEYS, Call, LLMConfig, TokenCounts, Usage
 from llmbroker.wire.chat_completions import (
     CHAT_COMPLETIONS,
     build_chat_request,
@@ -21,6 +25,7 @@ from llmbroker.wire.chat_completions import (
     parse_tool_calls,
     parse_usage,
 )
+from llmbroker.wire.usage import merge_usage
 
 _CONFIG = LLMConfig(
     name="p1",
@@ -265,11 +270,136 @@ def test_parse_usage_keeps_the_largest_count_a_column_can_hold():
 
 
 def test_parse_usage_keeps_a_good_answer_when_only_the_counts_are_junk():
+    """No valid count is no usage: the call and every store say the same `None`."""
     data = json.loads('{"choices":[{"message":{"content":"hi"}}],"usage":{"cost":1e400}}')
     content, tool_calls, usage, _ = _parse_completion(data, "m", CHAT_COMPLETIONS)
     assert content == "hi"
     assert tool_calls is None
-    assert usage is not None and usage.extra is None
+    assert usage is None
+
+
+def test_parse_usage_keeps_flat_and_nested_counts_under_the_providers_names():
+    data = {
+        "usage": {
+            "prompt_tokens": 10,
+            "completion_tokens": 0,
+            "total_tokens": 10,
+            "cached": 0,
+            "prompt_tokens_details": {"cached_tokens": 4, "audio_tokens": 0},
+            "completion_tokens_details": {"reasoning_tokens": 3, "audio_tokens": 2},
+        }
+    }
+    assert parse_usage(data) == Usage(
+        prompt_tokens=10,
+        completion_tokens=0,
+        total_tokens=10,
+        extra={
+            "cached": 0,
+            "prompt_tokens_details": {"cached_tokens": 4, "audio_tokens": 0},
+            "completion_tokens_details": {"reasoning_tokens": 3, "audio_tokens": 2},
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("usage", "expected"),
+    [
+        ({"prompt_tokens": 3}, Usage(prompt_tokens=3)),
+        ({"details": {"cached": 1}}, Usage(extra={"details": {"cached": 1}})),
+        (None, None),
+        ({}, None),
+        ({"details": {"cached": None, "deeper": {}}}, None),
+    ],
+)
+def test_parse_usage_leaves_what_was_not_reported_unknown(usage, expected):
+    assert parse_usage({"usage": usage}) == expected
+
+
+@pytest.mark.parametrize("bad", INVALID_COUNTS)
+def test_parse_usage_drops_an_invalid_count_alone(bad):
+    data = {
+        "usage": {
+            "prompt_tokens": bad,
+            "completion_tokens": 2,
+            "junk": bad,
+            "details": {"junk": bad, "good": 1},
+            "only_junk": {"junk": bad},
+        }
+    }
+    assert parse_usage(data) == Usage(completion_tokens=2, extra={"details": {"good": 1}})
+
+
+@pytest.mark.parametrize("name", ["nul\x00", "line\nbreak", "\ud800"])
+def test_parse_usage_drops_a_name_no_store_can_hold(name):
+    data = {"usage": {name: 1, "good": 2, "details": {name: {"x": 1}, "good": 3}}}
+    assert parse_usage(data) == Usage(extra={"good": 2, "details": {"good": 3}})
+
+
+def _nested(levels: int) -> dict:
+    counts: dict = {"n": 1}
+    for _ in range(levels - 1):
+        counts = {"n": 1, "deeper": counts}
+    return counts
+
+
+def test_parse_usage_bounds_the_nesting_it_keeps():
+    """Hostile depth raised `RecursionError` out of an answer that was itself fine."""
+    assert parse_usage({"usage": _nested(8)}) == Usage(extra=_nested(8))
+    assert parse_usage({"usage": _nested(9)}) == Usage(extra=_nested(8))
+    assert parse_usage({"usage": _nested(100_000)}) == Usage(extra=_nested(8))
+
+
+def _parts(hint):
+    yield hint
+    for part in get_args(hint):
+        yield from _parts(part)
+
+
+@pytest.mark.parametrize("dto", [Usage, Call, DirectResult])
+def test_a_host_can_build_a_schema_from_the_usage_types(dto):
+    """A reference left unresolved in a type alias sends pydantic into endless recursion."""
+    for hint in get_type_hints(dto).values():
+        assert not [part for part in _parts(hint) if isinstance(part, ForwardRef | str)]
+    assert not [part for part in _parts(TokenCounts) if isinstance(part, ForwardRef | str)]
+
+
+def test_merge_usage_takes_the_later_value_of_each_count_and_never_adds():
+    earlier = Usage(
+        prompt_tokens=5,
+        completion_tokens=1,
+        extra={"flat": 1, "details": {"cached": 4, "reasoning": 1}},
+    )
+    later = Usage(
+        completion_tokens=3,
+        total_tokens=8,
+        extra={"details": {"reasoning": 2}, "zero": 0},
+    )
+    before = deepcopy((earlier, later))
+
+    assert merge_usage(earlier, later) == Usage(
+        prompt_tokens=5,
+        completion_tokens=3,
+        total_tokens=8,
+        extra={"flat": 1, "details": {"cached": 4, "reasoning": 2}, "zero": 0},
+    )
+    assert (earlier, later) == before
+    assert merge_usage(earlier, earlier) == earlier
+
+
+def test_merge_usage_with_nothing_on_one_side():
+    usage = Usage(prompt_tokens=5)
+    assert merge_usage(None, None) is None
+    assert merge_usage(usage, None) == merge_usage(None, usage) == usage
+
+
+def test_merge_usage_lets_a_zero_replace_an_earlier_count():
+    assert merge_usage(Usage(prompt_tokens=5), Usage(prompt_tokens=0)) == Usage(prompt_tokens=0)
+
+
+def test_merge_usage_takes_the_later_shape_where_a_name_changes_it():
+    flat, nested = Usage(extra={"cached": 5}), Usage(extra={"cached": {"text": 2}})
+    assert merge_usage(flat, nested) == nested
+    assert merge_usage(nested, flat) == flat
 
 
 def test_any_parse_failure_becomes_an_invalid_provider_response():

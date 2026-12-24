@@ -34,7 +34,7 @@ from llmbroker.broker.verdict import Failed as _Failed
 from llmbroker.broker.verdict import Verdict as _Verdict
 from llmbroker.broker.verdict import classify as _classify
 from llmbroker.chat import call_provider
-from llmbroker.exceptions import NoLLMAvailableError
+from llmbroker.exceptions import InvalidProviderResponseError, NoLLMAvailableError
 from llmbroker.http_status import is_auth_failure
 from llmbroker.models import Call, CallStatus, LLMConfig, Usage
 from llmbroker.optimizer import Optimizer
@@ -533,6 +533,7 @@ class Router:
         *,
         backoff: float,
         timeout: float,
+        usage: Usage | None,
     ) -> None:
         """Settle one failed attempt: cool the model down or just hand the slot
         back, then journal it. The single failure surface both routing paths use.
@@ -556,6 +557,7 @@ class Router:
             verdict.status,
             http_status=verdict.http_status,
             error_detail=verdict.detail,
+            usage=usage,
             cooldown_delay=delay,
             budget_ms=budget_ms,
         )
@@ -623,6 +625,7 @@ class Router:
         except _FAILOVER_ERRORS as exc:
             outcome.settling = True
             verdict = _classify(exc, budget_bound=budget_bound)
+            spent = exc.usage if isinstance(exc, InvalidProviderResponseError) else None
         except BaseException as exc:
             # A bug, a cancellation, or a sibling that answered first: settling before the
             # awaits, or a race cancels this one mid-release and costs a unit of `parallel`.
@@ -656,7 +659,7 @@ class Router:
             )
             return
 
-        await self._dispose(attempt, verdict, backoff=backoff, timeout=timeout)
+        await self._dispose(attempt, verdict, backoff=backoff, timeout=timeout, usage=spent)
         outcome.verdict = verdict.outcome
 
     # ------------------------------------------------------------------

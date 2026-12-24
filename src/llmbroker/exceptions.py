@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from llmbroker.models import SyncReport
+from llmbroker.models import SyncReport, Usage
 
 if TYPE_CHECKING:
     from llmbroker.broker.result import AsyncResult
@@ -113,13 +113,21 @@ class ProviderError(LLMRequestError):
 
 class InvalidProviderResponseError(LLMRequestError):
     """The provider answered 200 with a body that is not a chat completion, or with one
-    carrying no text and no tool calls — a provider-side failure like a 5xx, so the
-    router cools the model and fails over."""
+    carrying no answer — a provider-side failure like a 5xx, so the router cools the model
+    and fails over. ``usage`` is what a refused answer reported spending, if anything."""
 
-    def __init__(self, message: str, *, model: str, detail: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        model: str,
+        detail: str | None = None,
+        usage: Usage | None = None,
+    ) -> None:
         super().__init__(message)
         self.model = model
         self.detail = detail
+        self.usage = usage
 
 
 class StreamInterruptedError(LLMRequestError):

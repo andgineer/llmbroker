@@ -131,6 +131,35 @@ latest rating is shown.
 `since` is inclusive. MongoDB stores time with millisecond precision, so both
 stored timestamps and the boundary are rounded down to whole milliseconds.
 
+### Token usage {#token-usage}
+
+`usage` holds the token counts the provider reported. It has the same form on a
+journal row, on a `Result`, on a stream and on a direct reply. Three counts have
+common names: `prompt_tokens`, `completion_tokens` and `total_tokens`. Everything
+else is in `extra`, under the provider's own names and nesting. Models served through
+Chat Completions usually put the breakdown of the output in
+`completion_tokens_details`, and models served through the Responses API in
+`output_tokens_details`:
+
+```python
+for call in broker.calls(limit=50):
+    if call.usage is None:
+        continue
+    extra = call.usage.extra or {}
+    details = extra.get("completion_tokens_details") or extra.get("output_tokens_details") or {}
+    print(call.llm_name, call.status, call.usage.total_tokens, details.get("reasoning_tokens"))
+```
+
+`None` means the provider did not report the count, or `usage` as a whole. It does not
+mean zero, and llmbroker does not calculate missing counts, a missing total included.
+
+Each row carries the counts of its own attempt, and so does the row of an attempt that
+failed after the provider had reported them, for example with an empty reply or an
+interrupted stream. The object a call returns carries only the counts of the attempt
+that answered. After a [tool loop](tools.md), those are the counts of its final round.
+To find what a whole request spent, add up
+[its rows](#trace).
+
 ### Finding the entries for one request {#trace}
 
 `ask`, `chat`, and `stream` accept `trace_id=`, an identifier from your system

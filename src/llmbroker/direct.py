@@ -1,7 +1,7 @@
 """Direct single-model client: no pool, no failover, no journal. Reuses the call
 primitives in ``chat.py`` and the provider's wire."""
 
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Generator, Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
 
@@ -17,10 +17,11 @@ from llmbroker.chat import (
     parse_stream_chunk,
     provider_error,
 )
-from llmbroker.exceptions import LLMTimeoutError
+from llmbroker.exceptions import InvalidProviderResponseError, LLMTimeoutError
 from llmbroker.http_status import DETAIL_SNIPPET, ERROR_FLOOR
 from llmbroker.models import DEFAULT_API, Usage
 from llmbroker.wire.protocol import Wire, wire_for
+from llmbroker.wire.usage import merge_usage
 
 _DEFAULT_TIMEOUT = 60.0
 
@@ -32,6 +33,56 @@ class DirectResult:
     text: str
     usage: Usage | None = None
     tool_calls: list[dict] | None = None
+
+
+@dataclass(slots=True)
+class _Report:
+    """What a stream's generator and its handle share: a generator holding the handle
+    itself would make a cycle, and dropping the stream would no longer close it."""
+
+    usage: Usage | None = None
+
+
+class AsyncDirectStream(AsyncIterator[str]):
+    """Text deltas of one direct reply as they arrive. The request opens on the first pull;
+    closing early closes the response without reading the rest of it."""
+
+    def __init__(self, deltas: AsyncGenerator[str, None], report: _Report) -> None:
+        self._deltas = deltas
+        self._report = report
+
+    @property
+    def usage(self) -> Usage | None:
+        """The counts reported so far, final once iteration ends. Still readable after an
+        error, a cancellation or an early close."""
+        return self._report.usage
+
+    async def __anext__(self) -> str:
+        return await anext(self._deltas)
+
+    async def aclose(self) -> None:
+        await self._deltas.aclose()
+
+
+class DirectStream(Iterator[str]):
+    """The synchronous twin of ``AsyncDirectStream``. Dropping it unclosed closes the
+    response too, and with it the connection the provider is writing to."""
+
+    def __init__(self, deltas: Generator[str, None, None], report: _Report) -> None:
+        self._deltas = deltas
+        self._report = report
+
+    @property
+    def usage(self) -> Usage | None:
+        """The counts reported so far, final once iteration ends. Still readable after an
+        error or an early close."""
+        return self._report.usage
+
+    def __next__(self) -> str:
+        return next(self._deltas)
+
+    def close(self) -> None:
+        self._deltas.close()
 
 
 def _messages(prompt: str | None, messages: list[dict] | None) -> list[dict]:
@@ -117,14 +168,27 @@ class AsyncDirectClient:
             raise LLMTimeoutError("direct call timed out") from exc
         return _result(resp, self._model, self._wire)
 
-    async def stream(
+    def stream(
         self,
         prompt: str | None = None,
         *,
         messages: list[dict] | None = None,
         timeout: float | None = None,
         params: Mapping[str, object] | None = None,
-    ) -> AsyncIterator[str]:
+    ) -> AsyncDirectStream:
+        report = _Report()
+        deltas = self._deltas(report, prompt, messages=messages, timeout=timeout, params=params)
+        return AsyncDirectStream(deltas, report)
+
+    async def _deltas(
+        self,
+        report: _Report,
+        prompt: str | None,
+        *,
+        messages: list[dict] | None,
+        timeout: float | None,
+        params: Mapping[str, object] | None,
+    ) -> AsyncGenerator[str, None]:
         url, headers, body = self._request(
             _messages(prompt, messages),
             stream=True,
@@ -143,12 +207,16 @@ class AsyncDirectClient:
                     raise provider_error(resp.status_code, detail, resp.headers)
                 produced = False
                 async for chunk in aiter_chat_chunks(resp, self._model, self._wire):
-                    delta, _, _ = parse_stream_chunk(chunk, self._model, self._wire)
+                    delta, usage, _ = parse_stream_chunk(chunk, self._model, self._wire)
+                    report.usage = merge_usage(report.usage, usage)
                     if delta:
                         produced = True
                         yield delta
                 if not produced:
                     raise empty_answer_error(self._model, NO_DELTA)
+        except InvalidProviderResponseError as exc:
+            exc.usage = report.usage = merge_usage(report.usage, exc.usage)
+            raise
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError("direct stream timed out") from exc
 
@@ -236,9 +304,20 @@ class DirectClient:
         messages: list[dict] | None = None,
         timeout: float | None = None,
         params: Mapping[str, object] | None = None,
-    ) -> Iterator[str]:
-        """Text deltas as they arrive. Closing the iterator early closes the response,
-        and with it the connection the provider is writing to."""
+    ) -> DirectStream:
+        report = _Report()
+        deltas = self._deltas(report, prompt, messages=messages, timeout=timeout, params=params)
+        return DirectStream(deltas, report)
+
+    def _deltas(
+        self,
+        report: _Report,
+        prompt: str | None,
+        *,
+        messages: list[dict] | None,
+        timeout: float | None,
+        params: Mapping[str, object] | None,
+    ) -> Generator[str, None, None]:
         url, headers, body = self._request(
             _messages(prompt, messages),
             stream=True,
@@ -257,12 +336,16 @@ class DirectClient:
                     raise provider_error(resp.status_code, detail, resp.headers)
                 produced = False
                 for chunk in iter_chat_chunks(resp, self._model, self._wire):
-                    delta, _, _ = parse_stream_chunk(chunk, self._model, self._wire)
+                    delta, usage, _ = parse_stream_chunk(chunk, self._model, self._wire)
+                    report.usage = merge_usage(report.usage, usage)
                     if delta:
                         produced = True
                         yield delta
                 if not produced:
                     raise empty_answer_error(self._model, NO_DELTA)
+        except InvalidProviderResponseError as exc:
+            exc.usage = report.usage = merge_usage(report.usage, exc.usage)
+            raise
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError("direct stream timed out") from exc
 
@@ -280,6 +363,8 @@ class DirectClient:
 
 __all__ = [
     "AsyncDirectClient",
+    "AsyncDirectStream",
     "DirectClient",
     "DirectResult",
+    "DirectStream",
 ]

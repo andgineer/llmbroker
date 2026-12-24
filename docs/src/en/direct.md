@@ -160,6 +160,24 @@ async with llmbroker.AsyncBroker(direct=["opus"]) as broker:
     print(result.text, result.usage)
 ```
 
+The object returned by `stream()` also has `usage`, so keep it in a variable if you
+need the token counts:
+
+```python
+stream = client.stream("Write a haiku about brokers")
+async for delta in stream:
+    print(delta, end="", flush=True)
+print(stream.usage)
+```
+
+`usage` is final once the loop ends. Until then it holds what the provider has
+reported so far, and most providers report only at the end of the reply. After an
+error, a cancellation or an early close it keeps the last counts received, or `None`
+if there were none: closing the stream does not read the rest of the reply to obtain
+them. Close an asynchronous stream with `await stream.aclose()` and a synchronous one
+with `stream.close()`; both have the same `usage`. The fields are described under
+[Token usage](monitoring.md#token-usage).
+
 A direct call uses the one model you selected. The broker does not select from the
 pool, try another model after an error, or write a journal row. Pool streaming is
 described in [Asynchronous calls](async.md#streaming-from-the-pool).
@@ -181,7 +199,7 @@ with llmbroker.Broker(direct=["opus"]) as broker:
 ```
 
 Closing the stream early closes the connection the provider is writing to, so
-generation stops. Calling `close()` on the iterator closes it, and so does dropping
+generation stops. Calling `close()` on the stream closes it, and so does dropping
 it, which is what breaking out of `for delta in client.stream(...)` does. In a
 synchronous web server, a response body that iterates the stream closes it when the
 server closes the body after the client disconnects.
@@ -275,6 +293,7 @@ All direct-call exceptions inherit `LLMRequestError`:
 - `InvalidProviderResponseError` — the provider returned HTTP 200, but the body
   could not be parsed as a model reply or contained neither text nor tool calls.
   `.model` contains the model name and `.detail` contains part of the response.
+  `.usage` contains the token counts of that reply, if the provider reported them.
   A direct call cannot try another model, so the exception reaches the
   application.
 - `LLMTimeoutError` — the reply exceeded its time limit.

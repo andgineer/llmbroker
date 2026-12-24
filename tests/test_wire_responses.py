@@ -6,16 +6,17 @@ from contextlib import aclosing
 
 import httpx
 import pytest
-from support import make_ring
+from support import INVALID_COUNTS, make_ring
 
 from llmbroker.broker.pool import LLMPool
 from llmbroker.broker.result import CallReceipt
 from llmbroker.broker.router import Router
 from llmbroker.chat import _parse_completion, aiter_chat_chunks, parse_stream_chunk
 from llmbroker.direct import AsyncDirectClient, DirectClient
-from llmbroker.exceptions import InvalidProviderResponseError
-from llmbroker.models import CallStatus, LLMConfig
+from llmbroker.exceptions import InvalidProviderResponseError, StreamInterruptedError
+from llmbroker.models import CallStatus, LLMConfig, Usage
 from llmbroker.tool_loop import execute_tool_calls
+from llmbroker.wire.chat_completions import CHAT_COMPLETIONS
 from llmbroker.wire.protocol import wire_for
 from llmbroker.wire.responses import RESPONSES, build_request
 
@@ -312,6 +313,49 @@ def test_each_status_maps_to_a_finish(status, details, finish):
     assert RESPONSES.parse_completion(data)[3] == finish
 
 
+def test_usage_keeps_flat_and_nested_counts_under_the_providers_names():
+    usage = {
+        "input_tokens": 10,
+        "output_tokens": 0,
+        "total_tokens": 10,
+        "cached": 0,
+        "input_tokens_details": {"cached_tokens": 4, "audio_tokens": 0},
+        "output_tokens_details": {"reasoning_tokens": 3, "audio_tokens": 2},
+    }
+    assert RESPONSES.parse_completion(_response(_message("hi"), usage=usage))[2] == Usage(
+        prompt_tokens=10,
+        completion_tokens=0,
+        total_tokens=10,
+        extra={
+            "cached": 0,
+            "input_tokens_details": {"cached_tokens": 4, "audio_tokens": 0},
+            "output_tokens_details": {"reasoning_tokens": 3, "audio_tokens": 2},
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("usage", "expected"),
+    [
+        ({"input_tokens": 3}, Usage(prompt_tokens=3)),
+        (None, None),
+        ({}, None),
+        ({"details": {}}, None),
+    ],
+)
+def test_unreported_usage_stays_unknown(usage, expected):
+    assert RESPONSES.parse_completion(_response(_message("hi"), usage=usage))[2] == expected
+    assert RESPONSES.parse_completion(_response(_message("hi")))[2] is None
+
+
+@pytest.mark.parametrize("bad", INVALID_COUNTS)
+def test_an_invalid_count_is_dropped_alone(bad):
+    usage = {"input_tokens": bad, "output_tokens": 2, "details": {"junk": bad, "good": 1}}
+    assert RESPONSES.parse_completion(_response(_message("hi"), usage=usage))[2] == Usage(
+        completion_tokens=2, extra={"details": {"good": 1}}
+    )
+
+
 # --------------------------------------------------------------------------- #
 # stream events
 # --------------------------------------------------------------------------- #
@@ -592,3 +636,174 @@ def test_a_direct_call_on_responses_sends_verbosity_under_text():
         assert client.ask("hi", params={"verbosity": "low"}).text == "ok"
     assert bodies[0]["text"] == {"verbosity": "low"}
     assert "verbosity" not in bodies[0]
+
+
+# --------------------------------------------------------------------------- #
+# usage of an answer its wire cannot parse, on both wires
+# --------------------------------------------------------------------------- #
+
+_CHAT_USAGE = {"total_tokens": 9, "completion_tokens_details": {"reasoning_tokens": 8}}
+_RESPONSES_USAGE = {"total_tokens": 9, "output_tokens_details": {"reasoning_tokens": 8}}
+
+UNPARSABLE_BODIES = [
+    pytest.param("chat", {"choices": [], "usage": _CHAT_USAGE}, id="chat-no-choices"),
+    pytest.param(
+        "chat", {"choices": [{"finish_reason": "stop"}], "usage": _CHAT_USAGE}, id="chat-no-message"
+    ),
+    pytest.param(
+        "responses", {"output": None, "usage": _RESPONSES_USAGE}, id="responses-no-output"
+    ),
+    pytest.param(
+        "responses", {"output": ["x"], "usage": _RESPONSES_USAGE}, id="responses-bad-item"
+    ),
+]
+UNPARSABLE_CHUNKS = [
+    pytest.param("chat", {"choices": [{"delta": None}], "usage": _CHAT_USAGE}, id="chat"),
+    pytest.param(
+        "responses",
+        _event("response.completed", response={"output": ["x"], "usage": _RESPONSES_USAGE}),
+        id="responses",
+    ),
+]
+
+
+def _spent(api: str, **counts) -> Usage:
+    raw = _CHAT_USAGE if api == "chat" else _RESPONSES_USAGE
+    return Usage(**counts, extra={k: v for k, v in raw.items() if k != "total_tokens"})
+
+
+def _first_event(api: str) -> list[dict]:
+    """A text delta, reporting the prompt where the wire can report mid-stream."""
+    if api == "responses":
+        return [_event("response.output_text.delta", delta="par")]
+    return [{"choices": [{"delta": {"content": "par"}}], "usage": {"prompt_tokens": 5}}]
+
+
+def _data(*events: dict) -> httpx.Response:
+    body = b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events)
+    return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
+
+
+@pytest.mark.parametrize("wire", [CHAT_COMPLETIONS, RESPONSES], ids=["chat", "responses"])
+@pytest.mark.parametrize(
+    "shape",
+    [
+        None,
+        "text",
+        7,
+        [],
+        [{"usage": {"total_tokens": 1}}],
+        {},
+        {"usage": None},
+        {"usage": [1]},
+        {"response": None},
+        {"response": [1]},
+        {"response": {"usage": "x"}},
+    ],
+)
+def test_reading_usage_never_raises_whatever_the_shape(wire, shape):
+    assert wire.parse_usage(shape) is None
+
+
+@pytest.mark.parametrize(("api", "body"), UNPARSABLE_BODIES)
+def test_a_direct_unparsable_body_carries_the_usage_it_reported(api, body):
+    transport = httpx.MockTransport(lambda _r: httpx.Response(200, json=body))
+    where = {"base_url": "https://x/v1", "model": "m", "api_key": "k", "api": api}
+
+    async def run():
+        client = AsyncDirectClient(**where, client=httpx.AsyncClient(transport=transport))
+        with pytest.raises(InvalidProviderResponseError) as exc_info:
+            await client.ask("hi")
+        return exc_info.value.usage
+
+    assert asyncio.run(run()) == _spent(api, total_tokens=9)
+    client = DirectClient(**where, client=httpx.Client(transport=transport))
+    with pytest.raises(InvalidProviderResponseError) as exc_info:
+        client.ask("hi")
+    assert exc_info.value.usage == _spent(api, total_tokens=9)
+
+
+@pytest.mark.parametrize(("api", "chunk"), UNPARSABLE_CHUNKS)
+def test_a_direct_unparsable_chunk_adds_its_usage_to_what_was_reported(api, chunk):
+    transport = httpx.MockTransport(lambda _r: _data(*_first_event(api), chunk))
+    where = {"base_url": "https://x/v1", "model": "m", "api_key": "k", "api": api}
+    expected = _spent(api, total_tokens=9, prompt_tokens=5 if api == "chat" else None)
+
+    async def run():
+        client = AsyncDirectClient(**where, client=httpx.AsyncClient(transport=transport))
+        stream = client.stream("hi")
+        assert await anext(stream) == "par"
+        with pytest.raises(InvalidProviderResponseError) as exc_info:
+            await anext(stream)
+        return exc_info.value.usage, stream.usage
+
+    assert asyncio.run(run()) == (expected, expected)
+    stream = DirectClient(**where, client=httpx.Client(transport=transport)).stream("hi")
+    assert next(stream) == "par"
+    with pytest.raises(InvalidProviderResponseError) as exc_info:
+        next(stream)
+    assert (exc_info.value.usage, stream.usage) == (expected, expected)
+
+
+@pytest.mark.parametrize(("api", "body"), UNPARSABLE_BODIES)
+def test_a_pooled_unparsable_body_is_journaled_with_its_usage(api, body):
+    ok = {"choices": [{"message": {"content": "ok"}}], "usage": {"total_tokens": 2}}
+
+    async def run():
+        store = _RecordingStore()
+        router = await _router(
+            store,
+            _cfg("a", api=api),
+            _cfg("b", api="chat"),
+            handler=lambda r: httpx.Response(200, json=body if r.url.host == "a" else ok),
+        )
+        result = await router.chat(make_ring(), [{"role": "user", "content": "hi"}])
+        await router.aclose()
+        return result, store
+
+    result, store = asyncio.run(run())
+    assert (result.llm_name, result.usage) == ("b", Usage(total_tokens=2))
+    assert [(c.llm_name, c.usage) for c in store.calls] == [
+        ("a", _spent(api, total_tokens=9)),
+        ("b", Usage(total_tokens=2)),
+    ]
+
+
+@pytest.mark.parametrize("started", [False, True], ids=["before-text", "after-text"])
+@pytest.mark.parametrize(("api", "chunk"), UNPARSABLE_CHUNKS)
+def test_a_pooled_unparsable_chunk_is_journaled_with_its_usage(api, chunk, started):
+    """Before any text the next model answers and the handle is the winner's; after it,
+    the closed handle holds what the broken answer had reported."""
+    ok = {"choices": [{"delta": {"content": "ok"}}], "usage": {"total_tokens": 2}}
+    broken = [*_first_event(api), chunk] if started else [chunk]
+
+    async def run():
+        store = _RecordingStore()
+        router = await _router(
+            store,
+            _cfg("a", api=api),
+            _cfg("b", api="chat"),
+            handler=lambda r: _data(*broken) if r.url.host == "a" else _data(ok),
+        )
+        receipt = CallReceipt()
+        routed = router.stream(make_ring(), [{"role": "user", "content": "hi"}], receipt)
+        seen = []
+        async with aclosing(routed) as deltas:
+            try:
+                async for delta in deltas:
+                    seen.append(delta)
+            except StreamInterruptedError:
+                seen.append("interrupted")
+        await router.aclose()
+        return seen, receipt, store
+
+    seen, receipt, store = asyncio.run(run())
+    prompt = 5 if started and api == "chat" else None
+    spent = _spent(api, total_tokens=9, prompt_tokens=prompt)
+    assert (store.calls[0].llm_name, store.calls[0].usage) == ("a", spent)
+    if started:
+        assert seen == ["par", "interrupted"]
+        assert (receipt.llm_name, receipt.usage, receipt.settled) == ("a", spent, False)
+    else:
+        assert seen == ["ok"]
+        assert (receipt.llm_name, receipt.usage) == ("b", Usage(total_tokens=2))

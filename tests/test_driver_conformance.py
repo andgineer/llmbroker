@@ -196,6 +196,14 @@ async def test_journal_view_with_match_filter(driver):
     assert [r["id"] for r in rows] == ["c1"]
 
 
+async def test_nested_usage_counts_round_trip_through_the_journal(driver):
+    extra = {"cached": 5, "details": {"reasoning": 0, "deeper": {"n": 2**63 - 1}}}
+    row = _call_row("c1", llm_name="p1", called_at=datetime(2030, 1, 1, tzinfo=UTC))
+    await driver.append("calls", {**row, "usage_extra": extra})
+    (restored,) = await driver.journal_view(1)
+    assert restored["usage_extra"] == extra
+
+
 async def test_journal_view_with_none_match_value_matches_null(driver):
     base = datetime(2030, 1, 1, tzinfo=UTC)
     await driver.append("calls", _call_row("c1", llm_name="x", called_at=base, scope=None))

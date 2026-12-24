@@ -1,6 +1,7 @@
 """Tests for the direct single-model client — mocked httpx transport, no network."""
 
 import asyncio
+import gc
 import json
 
 import httpx
@@ -15,6 +16,7 @@ from llmbroker.exceptions import (
     ProviderError,
     RateLimitError,
 )
+from llmbroker.models import Usage
 
 
 def _ok_body(content="hi", usage=None) -> dict:
@@ -774,3 +776,307 @@ def test_async_chat_timeout_raises_llm_timeout():
         await client.aclose()
 
     asyncio.run(run())
+
+
+# --------------------------------------------------------------------------- #
+# usage on a stream
+# --------------------------------------------------------------------------- #
+
+
+def _event(payload: dict) -> bytes:
+    return b"data: " + json.dumps(payload).encode() + b"\n\n"
+
+
+def _chat_delta(text: str, usage: dict | None = None) -> bytes:
+    chunk: dict = {"choices": [{"delta": {"content": text}}]}
+    return _event(chunk if usage is None else {**chunk, "usage": usage})
+
+
+def _chat_usage(**usage) -> bytes:
+    return _event({"choices": [], "usage": usage})
+
+
+_DONE = b"data: [DONE]\n\n"
+
+# One answer on each wire: a text delta, then a final event with the usage and no text.
+_WIRES = {
+    "chat": (
+        [
+            _chat_delta("Hi"),
+            _chat_usage(
+                prompt_tokens=5,
+                completion_tokens=4,
+                total_tokens=9,
+                completion_tokens_details={"reasoning_tokens": 3},
+            ),
+            _DONE,
+        ],
+        Usage(5, 4, 9, {"completion_tokens_details": {"reasoning_tokens": 3}}),
+    ),
+    "responses": (
+        [
+            _event({"type": "response.output_text.delta", "delta": "Hi"}),
+            _event(
+                {
+                    "type": "response.completed",
+                    "response": {
+                        "status": "completed",
+                        "output": [],
+                        "usage": {
+                            "input_tokens": 5,
+                            "output_tokens": 4,
+                            "total_tokens": 9,
+                            "output_tokens_details": {"reasoning_tokens": 3},
+                        },
+                    },
+                },
+            ),
+        ],
+        Usage(5, 4, 9, {"output_tokens_details": {"reasoning_tokens": 3}}),
+    ),
+}
+
+
+class _Events(httpx.AsyncByteStream, httpx.SyncByteStream):
+    """A provider's body, one event per read, counting how many were pulled. An exception
+    among the events is raised at its turn."""
+
+    def __init__(self, *events: bytes | Exception) -> None:
+        self._events = events
+        self.pulled = 0
+        self.closed = False
+
+    def __iter__(self):
+        for event in self._events:
+            self.pulled += 1
+            if isinstance(event, Exception):
+                raise event
+            yield event
+
+    async def __aiter__(self):
+        for event in self:
+            yield event
+
+    def close(self) -> None:
+        self.closed = True
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+class _Pulls:
+    """One direct stream driven the same way on either facade."""
+
+    def __init__(self, facade: str, handler, **kwargs) -> None:
+        self._sync = facade == "sync"
+        self._loop = asyncio.new_event_loop()
+        self.client = (_sync_client if self._sync else _async_client)(handler, **kwargs)
+        self.stream = self.client.stream("hi")
+
+    def pull(self, stream=None) -> str:
+        stream = self.stream if stream is None else stream
+        return next(stream) if self._sync else self._loop.run_until_complete(anext(stream))
+
+    def drain(self) -> list[str]:
+        seen = []
+        while True:
+            try:
+                seen.append(self.pull())
+            except (StopIteration, StopAsyncIteration):
+                return seen
+
+    def close(self) -> None:
+        if self._sync:
+            self.stream.close()
+        else:
+            self._loop.run_until_complete(self.stream.aclose())
+
+    def __enter__(self) -> "_Pulls":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+        if self._sync:
+            self.client.close()
+        else:
+            self._loop.run_until_complete(self.client.aclose())
+        self._loop.run_until_complete(self._loop.shutdown_asyncgens())
+        self._loop.close()
+
+
+def _serving(*bodies: _Events):
+    left = list(bodies)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, stream=left.pop(0), headers={"content-type": "text/event-stream"}
+        )
+
+    return handler
+
+
+both_facades = pytest.mark.parametrize("facade", ["async", "sync"])
+
+
+@both_facades
+@pytest.mark.parametrize("api", list(_WIRES))
+def test_a_stream_reports_the_usage_of_its_final_event(facade, api):
+    events, expected = _WIRES[api]
+    with _Pulls(facade, _serving(_Events(*events)), api=api) as pulls:
+        assert pulls.stream.usage is None
+        assert pulls.pull() == "Hi"
+        assert pulls.stream.usage is None
+        assert pulls.drain() == []
+        assert pulls.stream.usage == expected
+
+
+@both_facades
+def test_a_stream_nobody_reported_usage_on_says_so(facade):
+    with _Pulls(facade, _serving(_Events(_chat_delta("Hi"), _DONE))) as pulls:
+        assert pulls.drain() == ["Hi"]
+        assert pulls.stream.usage is None
+
+
+@both_facades
+def test_repeated_reports_are_cumulative_and_a_partial_one_erases_nothing(facade):
+    details = {"cached_tokens": 2}
+    body = _Events(
+        _chat_delta(
+            "a",
+            {"prompt_tokens": 5, "completion_tokens": 1, "prompt_tokens_details": details},
+        ),
+        _chat_delta("b", {"completion_tokens": 2}),
+        _DONE,
+    )
+    with _Pulls(facade, _serving(body)) as pulls:
+        assert pulls.drain() == ["a", "b"]
+        assert pulls.stream.usage == Usage(5, 2, None, {"prompt_tokens_details": details})
+
+
+@both_facades
+def test_two_interleaved_streams_of_one_client_keep_their_own_usage(facade):
+    bodies = [
+        _Events(_chat_delta(name), _chat_usage(total_tokens=total), _chat_delta(name), _DONE)
+        for name, total in (("a", 1), ("b", 2))
+    ]
+    with _Pulls(facade, _serving(*bodies)) as pulls:
+        other = pulls.client.stream("hi")
+        assert (pulls.pull(), pulls.pull(other)) == ("a", "b")
+        assert (pulls.pull(), other.usage) == ("a", None)
+        assert pulls.stream.usage == Usage(total_tokens=1)
+        assert pulls.pull(other) == "b"
+        assert (pulls.stream.usage, other.usage) == (Usage(total_tokens=1), Usage(total_tokens=2))
+        with pytest.raises((StopIteration, StopAsyncIteration)):
+            pulls.pull(other)
+
+
+@both_facades
+def test_usage_stays_readable_after_the_provider_dies_mid_stream(facade):
+    body = _Events(_chat_delta("a", {"total_tokens": 3}), httpx.ReadError("dropped"))
+    with _Pulls(facade, _serving(body)) as pulls:
+        assert pulls.pull() == "a"
+        with pytest.raises(httpx.ReadError):
+            pulls.pull()
+        assert pulls.stream.usage == Usage(total_tokens=3)
+
+
+@both_facades
+@pytest.mark.parametrize("reported", [None, {"total_tokens": 3}])
+def test_an_early_close_keeps_the_last_report_and_reads_no_further_event(facade, reported):
+    body = _Events(
+        _chat_delta("a", reported),
+        _chat_delta("b"),
+        _chat_usage(total_tokens=9),
+        _DONE,
+    )
+    with _Pulls(facade, _serving(body)) as pulls:
+        assert pulls.pull() == "a"
+        pulls.close()
+        pulls.close()
+        assert (body.pulled, body.closed) == (1, True)
+        assert pulls.stream.usage == (reported and Usage(**reported))
+        assert pulls.drain() == []
+
+
+@both_facades
+def test_closing_before_the_first_pull_sends_nothing(facade):
+    sent: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, content=_SSE)
+
+    with _Pulls(facade, handler) as pulls:
+        pulls.close()
+        assert pulls.drain() == []
+        assert (sent, pulls.stream.usage) == ([], None)
+
+
+def test_usage_stays_readable_after_a_cancelled_pull():
+    waiting = asyncio.Event()
+
+    async def body():
+        yield _chat_delta("a", {"total_tokens": 3})
+        waiting.set()
+        await asyncio.Event().wait()
+
+    async def run():
+        client = _async_client(lambda _r: httpx.Response(200, content=body()))
+        stream = client.stream("hi")
+        assert await anext(stream) == "a"
+        pull = asyncio.ensure_future(anext(stream))
+        await waiting.wait()
+        pull.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pull
+        await client.aclose()
+        return stream.usage
+
+    assert asyncio.run(run()) == Usage(total_tokens=3)
+
+
+def test_dropping_a_sync_stream_closes_the_response_without_the_garbage_collector():
+    """A generator holding the stream object would make a cycle, and the provider would
+    keep writing until the collector ran."""
+    body = _Events(_chat_delta("a"), _chat_delta("b"), _DONE)
+    gc.disable()
+    try:
+        with _sync_client(_serving(body)) as client:
+            stream = client.stream("hi")
+            assert next(stream) == "a"
+            assert not body.closed
+            del stream
+            assert (body.closed, body.pulled) == (True, 1)
+    finally:
+        gc.enable()
+
+
+@both_facades
+def test_a_stream_refused_as_empty_carries_what_it_spent(facade):
+    body = _Events(_chat_usage(total_tokens=4), _DONE)
+    with _Pulls(facade, _serving(body)) as pulls:
+        with pytest.raises(InvalidProviderResponseError) as exc_info:
+            pulls.pull()
+        assert exc_info.value.usage == pulls.stream.usage == Usage(total_tokens=4)
+
+
+@pytest.mark.parametrize("method", ["ask", "chat"])
+@pytest.mark.parametrize("spent", [{"total_tokens": 4}, None])
+def test_a_refused_empty_answer_carries_what_it_spent(method, spent):
+    argument = "hi" if method == "ask" else [{"role": "user", "content": "hi"}]
+    expected = spent and Usage(**spent)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_ok_body("", usage=spent))
+
+    async def run():
+        client = _async_client(handler)
+        with pytest.raises(InvalidProviderResponseError) as exc_info:
+            await getattr(client, method)(argument)
+        await client.aclose()
+        return exc_info.value
+
+    assert asyncio.run(run()).usage == expected
+    with _sync_client(handler) as client, pytest.raises(InvalidProviderResponseError) as sync_info:
+        getattr(client, method)(argument)
+    assert sync_info.value.usage == expected

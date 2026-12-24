@@ -22,7 +22,7 @@ from llmbroker.exceptions import (
     StreamReplacementError,
     UnknownCallError,
 )
-from llmbroker.models import CallStatus
+from llmbroker.models import CallStatus, Usage
 from llmbroker.standalone.registry import Registry
 from llmbroker.standalone.secrets import DictSecrets
 from llmbroker.standalone.store import FileStore
@@ -174,6 +174,7 @@ def test_nothing_is_raised_before_the_first_pull(tmp_path):
 def test_a_death_after_the_first_delta_raises_interrupted_and_the_delta_stands(tmp_path):
     async def body():
         yield _delta("par")
+        yield b'data: {"choices": [], "usage": {"total_tokens": 3}}\n\n'
         raise httpx.ReadError("connection dropped")
 
     def handler(_request: httpx.Request) -> httpx.Response:
@@ -189,6 +190,7 @@ def test_a_death_after_the_first_delta_raises_interrupted_and_the_delta_stands(t
     assert seen == ["par"]
     assert excinfo.value.llm_name == stream.llm_name == "a"
     assert row.status is CallStatus.ERROR
+    assert stream.usage == row.usage == Usage(total_tokens=3)
 
 
 def test_a_raced_sync_stream_raises_the_replacement_and_rates_it(tmp_path):

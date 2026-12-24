@@ -58,9 +58,10 @@ def message_from_response(data: dict) -> dict:
     return data["choices"][0]["message"]
 
 
-def parse_usage(data: dict) -> Usage | None:
-    """Extract token counts from a chat-completion response body, if present."""
-    return usage_from(data.get("usage"), prompt="prompt_tokens", completion="completion_tokens")
+def parse_usage(obj: object) -> Usage | None:
+    """The token counts of a completion body or a stream chunk, whatever its shape."""
+    raw = obj.get("usage") if isinstance(obj, dict) else None
+    return usage_from(raw, prompt="prompt_tokens", completion="completion_tokens")
 
 
 def parse_tool_calls(message: dict) -> list[dict] | None:
@@ -126,6 +127,7 @@ class ChatCompletions:
 
     build_request = staticmethod(build_chat_request)
     parse_completion = staticmethod(parse_completion)
+    parse_usage = staticmethod(parse_usage)
     is_chunk = staticmethod(is_chunk)
     parse_stream_chunk = staticmethod(parse_stream_chunk)
 

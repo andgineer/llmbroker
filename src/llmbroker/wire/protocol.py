@@ -1,4 +1,4 @@
-"""One provider API, as the call path sees it: four functions behind one caller shape."""
+"""One provider API, as the call path sees it: five functions behind one caller shape."""
 
 from collections.abc import Mapping
 from typing import Any, Protocol
@@ -29,6 +29,10 @@ class Wire(Protocol):
         self,
         data: Any,
     ) -> tuple[str, list[dict] | None, Usage | None, str | None]: ...
+
+    def parse_usage(self, obj: object) -> Usage | None:
+        """The counts a body or a stream event reports; never raises, whatever its shape."""
+        ...
 
     def is_chunk(self, obj: dict) -> bool: ...
 

@@ -11,7 +11,13 @@ from llmbroker.broker.curated import (
 from llmbroker.broker.llms import AsyncLLMs
 from llmbroker.broker.report import format_report
 from llmbroker.broker.result import AsyncLLM, AsyncResult, StreamHandle
-from llmbroker.direct import AsyncDirectClient, DirectClient, DirectResult
+from llmbroker.direct import (
+    AsyncDirectClient,
+    AsyncDirectStream,
+    DirectClient,
+    DirectResult,
+    DirectStream,
+)
 from llmbroker.exceptions import (
     AuthError,
     EmptyRegistryError,
@@ -46,6 +52,7 @@ from llmbroker.models import (
     PendingKey,
     PoolSnapshot,
     SyncReport,
+    TokenCounts,
     Usage,
 )
 from llmbroker.optimizer import Optimizer
@@ -57,6 +64,7 @@ from llmbroker.tool_loop import arun_tool_loop, run_tool_loop
 __all__ = [
     "AsyncBroker",
     "AsyncDirectClient",
+    "AsyncDirectStream",
     "AsyncLLM",
     "AsyncLLMs",
     "AsyncResult",
@@ -69,6 +77,7 @@ __all__ = [
     "DictSecrets",
     "DirectClient",
     "DirectResult",
+    "DirectStream",
     "EmptyRegistryError",
     "FileStore",
     "InMemoryStore",
@@ -101,6 +110,7 @@ __all__ = [
     "StreamReplacementError",
     "SyncRefusedError",
     "SyncReport",
+    "TokenCounts",
     "ToolLoopLimitError",
     "UnknownCallError",
     "UnknownModelError",

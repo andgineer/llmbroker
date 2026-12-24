@@ -19,7 +19,7 @@ from llmbroker.exceptions import (
     StreamInterruptedError,
     StreamReplacementError,
 )
-from llmbroker.models import CallStatus, LLMConfig
+from llmbroker.models import CallStatus, LLMConfig, Usage
 from llmbroker.standalone.registry import Registry
 from llmbroker.standalone.secrets import DictSecrets
 from llmbroker.standalone.store import FileStore
@@ -379,6 +379,72 @@ def test_an_abnormal_stop_then_a_budget_miss_reports_the_timeout(tmp_path, mode)
             return missed.value
 
     assert asyncio.run(run()).reason == "timeout"
+
+
+# --------------------------------------------------------------------------- #
+# what a refused answer spent
+# --------------------------------------------------------------------------- #
+
+_SPENT = {"total_tokens": 9, "completion_tokens_details": {"reasoning_tokens": 8}}
+_WON = {"total_tokens": 2, "completion_tokens_details": {"reasoning_tokens": 1}}
+
+
+def _answer(content: str, finish: str, usage: dict, *, stream: bool) -> httpx.Response:
+    if not stream:
+        return httpx.Response(200, json={**_completion(content, finish), "usage": usage})
+    chunks = [{"choices": [{"delta": {"content": content}}]}] if content else []
+    chunks += [{"choices": [{"delta": {}, "finish_reason": finish}]}]
+    chunks += [{"choices": [], "usage": usage}]
+    body = b"".join(b"data: " + json.dumps(c).encode() + b"\n\n" for c in chunks)
+    return _stream_response(body + b"data: [DONE]\n\n")
+
+
+@pytest.mark.parametrize("stream", [False, True], ids=["complete", "streamed"])
+@pytest.mark.parametrize("finish", ["stop", "content_filter"], ids=["empty", "abnormal"])
+def test_a_refused_attempt_journals_its_own_usage_and_the_result_only_the_winners(
+    tmp_path, stream, finish
+):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "a":
+            content = "stub" if finish != "stop" and not stream else ""
+            return _answer(content, finish, _SPENT, stream=stream)
+        return _answer("whole", "stop", _WON, stream=stream)
+
+    async def run():
+        broker = await _broker(tmp_path, handler, "a", "b")
+        async with broker:
+            if stream:
+                answer = broker.stream("hi")
+                assert [delta async for delta in answer] == ["whole"]
+            else:
+                answer = await broker.ask("hi")
+            return answer, await broker.calls(limit=10)
+
+    answer, rows = asyncio.run(run())
+    won = Usage(total_tokens=2, extra={"completion_tokens_details": {"reasoning_tokens": 1}})
+    spent = Usage(total_tokens=9, extra={"completion_tokens_details": {"reasoning_tokens": 8}})
+    assert (answer.llm_name, answer.usage) == ("b", won)
+    assert {row.llm_name: (row.status, row.usage) for row in rows} == {
+        "a": (CallStatus.ERROR, spent),
+        "b": (CallStatus.OK, won),
+    }
+
+
+@pytest.mark.parametrize("finish", ["stop", "content_filter"], ids=["empty", "abnormal"])
+def test_a_handle_nothing_answered_carries_no_usage_of_a_failed_attempt(tmp_path, finish):
+    async def run():
+        broker = await _broker(tmp_path, lambda _r: _answer("", finish, _SPENT, stream=True), "a")
+        async with broker:
+            handle = broker.stream("hi", wait=0)
+            with pytest.raises(NoLLMAvailableError):
+                async for _ in handle:
+                    pass
+            await handle.aclose()
+            return handle, await broker.calls(limit=10)
+
+    handle, (row,) = asyncio.run(run())
+    assert (handle.llm_name, handle.call_id, handle.usage) == (None, None, None)
+    assert row.usage is not None and row.usage.total_tokens == 9
 
 
 # --------------------------------------------------------------------------- #

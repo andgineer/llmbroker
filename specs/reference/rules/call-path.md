@@ -88,12 +88,20 @@ mapping serves both call paths, so a host catches one hierarchy rather than also
 catching the transport library's exceptions, which invariant 20 does not admit as
 a contract.
 
-**Malformed means malformed in the answer.** A reported token count that no
-64-bit integer column can hold is discarded and the answer returned. The reply
+**Malformed means malformed in the answer.** A reported token count that is
+negative, or that no 64-bit integer column can hold, is discarded and the answer
+returned. Each count is judged alone, at whatever depth the provider nested it, so
+its valid siblings stand; a report with no valid count is no report. The reply
 is what the caller asked for, so failing the call and cooling the model over an
 unusable accounting field would trade a good answer for none — and the discard
 is not cosmetic: a count the journal cannot store loses the whole row, and with
-it the call the pool needs to learn from.
+it the call the pool needs to learn from. What survives keeps the provider's own
+names and nesting ([`../decisions.md`](../decisions.md#usage-keeps-the-providers-shape)).
+
+**A failed attempt's row keeps the token counts it reported.** An answer refused as
+unparsable, empty or stopped abnormally, a stream that died and a budget spent mid-answer all
+cost the tokens they report. A call that failed over hands back the counts of the
+attempt that answered and of no other, so the rows are where a host finds the rest.
 
 ## What a routed request may carry
 
@@ -273,6 +281,9 @@ back carries the model and the call id its deltas came from, plus the token coun
 once the attempt is over, so a host can attribute or rate the answer without a
 journal read — which a non-queryable store would not allow at all
 ([`decisions.md`](../decisions.md#identity-rides-the-object-a-call-returns)).
+A stream that broke after its first delta keeps the name, the call id and whatever
+counts had been reported by then, and stays unrateable. One that failed without
+ever emitting names nothing and reports nothing: its counts are on its row.
 
 The naming is unset until the call settles on a model, and fixed from then on.
 That is the first delta; a stream the consumer walked away from before one arrived

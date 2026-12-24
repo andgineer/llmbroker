@@ -78,6 +78,15 @@ async def test_calls_roundtrips_usage_with_extra(queryable_store):
     assert u.extra == {"cached": 5}
 
 
+async def test_calls_roundtrips_nested_usage(queryable_store):
+    """Names are the provider's: a dot or a dollar in one means something to MongoDB."""
+    counts = {"cached": 5, "details": {"reasoning": 0, "by.tier": {"$fast": 2**63 - 1}}}
+    usage = Usage(prompt_tokens=10, extra={**counts, "other_details": {"reasoning": 7}})
+    await queryable_store.record(_call(usage=usage))
+    (restored,) = await queryable_store.calls(limit=1)
+    assert restored.usage == usage
+
+
 async def test_calls_none_usage_roundtrips_as_none(queryable_store):
     await queryable_store.record(_call())
     calls = await queryable_store.calls(limit=1)

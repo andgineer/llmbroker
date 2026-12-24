@@ -19,12 +19,13 @@ from llmbroker.broker.router import Router
 from llmbroker.direct import AsyncDirectClient
 from llmbroker.exceptions import (
     InvalidProviderResponseError,
+    LLMTimeoutError,
     NoLLMAvailableError,
     ProviderError,
     StreamInterruptedError,
     StreamReplacementError,
 )
-from llmbroker.models import CallStatus, LifecyclePhase, LLMConfig
+from llmbroker.models import CallStatus, LifecyclePhase, LLMConfig, Usage
 from llmbroker.standalone.registry import Registry
 from llmbroker.standalone.secrets import DictSecrets
 from llmbroker.standalone.store import FileStore
@@ -1066,6 +1067,124 @@ def test_stream_handle_reports_usage_after_completion(tmp_path):
     during, usage = asyncio.run(run())
     assert during[0] is None  # not known until the attempt is over
     assert usage.total_tokens == 7
+
+
+def _reported(content: str | None, **usage) -> bytes:
+    chunk = {"choices": [] if content is None else [{"delta": {"content": content}}]}
+    return b"data: " + json.dumps({**chunk, "usage": usage}).encode() + b"\n\n"
+
+
+def _live_sse(body) -> httpx.Response:
+    return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
+
+
+def test_a_pooled_stream_merges_cumulative_reports(tmp_path):
+    """Replacing the report wholesale let a partial one erase the earlier detail."""
+
+    async def body():
+        yield _reported("a", prompt_tokens=5, prompt_tokens_details={"cached_tokens": 2})
+        yield _reported("b", completion_tokens=1)
+        yield _reported(None, completion_tokens=3)
+        yield b"data: [DONE]\n\n"
+
+    async def run():
+        broker = await _streaming_broker(tmp_path, lambda _r: _live_sse(body()), "a")
+        async with broker:
+            handle = broker.stream("hi")
+            assert [d async for d in handle] == ["a", "b"]
+            (row,) = await broker.calls(limit=10)
+            return handle.usage, row.usage
+
+    usage, journaled = asyncio.run(run())
+    assert usage == journaled
+    assert usage == Usage(5, 3, None, {"prompt_tokens_details": {"cached_tokens": 2}})
+
+
+@pytest.mark.parametrize(
+    ("death", "raised", "detail"),
+    [
+        (httpx.ReadError("dropped"), StreamInterruptedError, "ReadError"),
+        (RuntimeError("a bug"), RuntimeError, "RuntimeError"),
+        (None, LLMTimeoutError, "answer budget exhausted"),
+    ],
+    ids=["interrupted", "crashed", "out-of-budget"],
+)
+def test_a_stream_that_died_mid_answer_keeps_the_usage_it_reported(tmp_path, death, raised, detail):
+    async def body():
+        yield _reported("par", total_tokens=3)
+        if death is None:
+            await asyncio.Event().wait()
+        raise death
+
+    async def run():
+        broker = await _streaming_broker(tmp_path, lambda _r: _live_sse(body()), "a")
+        async with broker:
+            handle = broker.stream("hi", wait=0.2 if death is None else None)
+            with pytest.raises(raised):
+                async for delta in handle:
+                    assert delta == "par"
+            await handle.aclose()
+            (row,) = await broker.calls(limit=10)
+            with pytest.raises(ValueError, match="not in the journal yet"):
+                await handle.record_quality(1.0)
+            return handle, row
+
+    handle, row = asyncio.run(run())
+    assert row.status is CallStatus.ERROR
+    assert detail in (row.error_detail or "")
+    assert (handle.llm_name, handle.call_id) == ("a", row.id)
+    assert handle.usage == row.usage == Usage(total_tokens=3)
+
+
+def test_an_attempt_that_died_before_any_delta_keeps_its_usage_to_its_own_row(tmp_path):
+    async def dying():
+        yield _reported(None, total_tokens=3)
+        raise httpx.ReadError("dropped")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _live_sse(dying() if request.url.host == "a" else _sse("ok"))
+
+    async def run():
+        broker = await _streaming_broker(tmp_path, handler, "a", "b")
+        async with broker:
+            handle = broker.stream("hi")
+            assert [d async for d in handle] == ["ok"]
+            return handle, await broker.calls(limit=10)
+
+    handle, rows = asyncio.run(run())
+    assert (handle.llm_name, handle.usage) == ("b", Usage(total_tokens=7))
+    assert {row.llm_name: row.usage for row in rows} == {
+        "a": Usage(total_tokens=3),
+        "b": Usage(total_tokens=7),
+    }
+
+
+def test_a_superseded_lane_journals_the_usage_it_had_reported(tmp_path):
+    lane_read = asyncio.Event()
+
+    async def losing():
+        yield _reported("lost", total_tokens=3)
+        lane_read.set()
+        await asyncio.Event().wait()
+
+    async def winning():
+        await lane_read.wait()
+        yield _sse("won")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _live_sse(winning() if request.url.host == "a" else losing())
+
+    async def run():
+        broker = await _streaming_broker(tmp_path, handler, "a", "b")
+        async with broker:
+            async with broker.stream("hi", fastest_of=2, stream_selection_window=5.0) as handle:
+                assert [d async for d in handle] == ["won"]
+            return handle, await broker.calls(limit=10)
+
+    handle, rows = asyncio.run(run())
+    assert (handle.llm_name, handle.usage) == ("a", Usage(total_tokens=7))
+    superseded = next(row for row in rows if row.llm_name == "b")
+    assert (superseded.status, superseded.usage) == (CallStatus.SUPERSEDED, Usage(total_tokens=3))
 
 
 def test_stream_handle_records_quality(tmp_path):

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import Enum
 from types import MappingProxyType
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, TypeAlias, runtime_checkable
 
 logger = logging.getLogger("llmbroker.registry")
 
@@ -308,14 +308,20 @@ class CallStatus(Enum):
     SUPERSEDED = "superseded"
 
 
+TokenCounts: TypeAlias = dict[str, int | dict[str, Any]]
+"""Counts under the provider's own names, nested as the provider nests them. Not spelled
+recursively: pydantic never finishes a schema for a self-referential alias."""
+
+
 @dataclass(frozen=True, slots=True)
 class Usage:
-    """Resource use the provider reported for one call."""
+    """Token counts the provider reported for one call. ``None`` means unreported, never
+    zero, and nothing is computed; ``extra`` holds every other count it named."""
 
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     total_tokens: int | None = None
-    extra: dict[str, int] | None = None
+    extra: TokenCounts | None = None
 
 
 @dataclass(frozen=True, slots=True)

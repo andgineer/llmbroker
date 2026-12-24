@@ -209,8 +209,12 @@ def _finish(response: dict, *, called: bool) -> str | None:
     return status if isinstance(status, str) and status else None
 
 
-def _usage(response: dict) -> Usage | None:
-    return usage_from(response.get("usage"), prompt="input_tokens", completion="output_tokens")
+def parse_usage(obj: object) -> Usage | None:
+    """The token counts of a Responses body, or of a stream event carrying one, whatever
+    its shape."""
+    response = obj.get("response", obj) if isinstance(obj, dict) else None
+    raw = response.get("usage") if isinstance(response, dict) else None
+    return usage_from(raw, prompt="input_tokens", completion="output_tokens")
 
 
 def _tool_calls(output: list) -> list[dict]:
@@ -243,7 +247,7 @@ def parse_completion(data: Any) -> tuple[str, list[dict] | None, Usage | None, s
         if part.get("type") == "output_text"
     )
     calls = _tool_calls(output)
-    return content, calls or None, _usage(data), _finish(data, called=bool(calls))
+    return content, calls or None, parse_usage(data), _finish(data, called=bool(calls))
 
 
 _TERMINAL_EVENTS = frozenset({"response.completed", "response.incomplete", "response.failed"})
@@ -269,7 +273,7 @@ def parse_stream_chunk(obj: dict) -> tuple[str, Usage | None, str | None]:
     if kind in _TERMINAL_EVENTS:
         response = obj["response"]
         output = response.get("output") or []
-        return "", _usage(response), _finish(response, called=bool(_tool_calls(output)))
+        return "", parse_usage(obj), _finish(response, called=bool(_tool_calls(output)))
     if kind == "error":
         return "", None, "error"
     return "", None, None
@@ -280,6 +284,7 @@ class Responses:
 
     build_request = staticmethod(build_request)
     parse_completion = staticmethod(parse_completion)
+    parse_usage = staticmethod(parse_usage)
     is_chunk = staticmethod(is_chunk)
     parse_stream_chunk = staticmethod(parse_stream_chunk)
 

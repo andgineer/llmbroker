@@ -15,3 +15,7 @@ def make_ring(mapping: dict[str, str] | None = None, *, scope: str | None = None
     """A caller's keys for a unit test: the pool's usual ref resolves to a dummy value
     unless the test states a mapping of its own."""
     return KeyRing(DictSecrets(mapping if mapping is not None else {"K": "secret"}), scope=scope)
+
+
+# What a provider may put where a count belongs and no store can hold as one.
+INVALID_COUNTS = ["12", True, 1.5, float("inf"), -1, 2**63, [1], None]

@@ -77,19 +77,29 @@ async def _resolve_client(
             yield ephemeral
 
 
-def _invalid_body(model: str, snippet: str) -> InvalidProviderResponseError:
+def _invalid_body(
+    model: str,
+    snippet: str,
+    usage: Usage | None = None,
+) -> InvalidProviderResponseError:
     return InvalidProviderResponseError(
         f"{model}: HTTP 200 body is not a completion its wire can parse",
         model=model,
         detail=snippet[:_BODY_SNIPPET],
+        usage=usage,
     )
 
 
-def _invalid_stream(model: str, detail: str) -> InvalidProviderResponseError:
+def _invalid_stream(
+    model: str,
+    detail: str,
+    usage: Usage | None = None,
+) -> InvalidProviderResponseError:
     return InvalidProviderResponseError(
         f"{model}: HTTP 200 body is not an SSE stream its wire can parse",
         model=model,
         detail=detail[:_BODY_SNIPPET],
+        usage=usage,
     )
 
 
@@ -97,7 +107,11 @@ NO_DELTA = "the stream ended without a text delta"
 _NO_ANSWER = "no text and no tool calls"
 
 
-def empty_answer_error(model: str, detail: str) -> InvalidProviderResponseError:
+def empty_answer_error(
+    model: str,
+    detail: str,
+    usage: Usage | None = None,
+) -> InvalidProviderResponseError:
     """A 200 that parses as a chat completion and carries no answer at all. The same
     type an unusable body raises, because the disposal is the same: fail over, or
     raise where there is nothing to fail over to."""
@@ -105,6 +119,7 @@ def empty_answer_error(model: str, detail: str) -> InvalidProviderResponseError:
         f"{model}: HTTP 200 completion carried no text and no tool calls",
         model=model,
         detail=detail[:_BODY_SNIPPET],
+        usage=usage,
     )
 
 
@@ -115,7 +130,11 @@ NORMAL_FINISHES = frozenset(
 )
 
 
-def unfinished_answer_error(model: str, reason: str | None) -> InvalidProviderResponseError | None:
+def unfinished_answer_error(
+    model: str,
+    reason: str | None,
+    usage: Usage | None = None,
+) -> InvalidProviderResponseError | None:
     """The failure a pooled answer is when its provider stopped it abnormally, else ``None``.
 
     >>> unfinished_answer_error("m", "stop"), unfinished_answer_error("m", None)
@@ -131,6 +150,7 @@ def unfinished_answer_error(model: str, reason: str | None) -> InvalidProviderRe
         f"{model}: the provider ended the answer abnormally (finish_reason={reason})",
         model=model,
         detail=f"finish_reason={reason}"[:_BODY_SNIPPET],
+        usage=usage,
     )
 
 
@@ -145,9 +165,9 @@ def _parse_completion(
     try:
         content, tool_calls, usage, reason = wire.parse_completion(data)
     except (ArithmeticError, AttributeError, KeyError, IndexError, TypeError, ValueError) as exc:
-        raise _invalid_body(model, str(data)) from exc
+        raise _invalid_body(model, str(data), wire.parse_usage(data)) from exc
     if not content and not tool_calls:
-        raise empty_answer_error(model, f"{_NO_ANSWER}: {data}")
+        raise empty_answer_error(model, f"{_NO_ANSWER}: {data}", usage)
     return content, tool_calls, usage, reason
 
 
@@ -204,7 +224,7 @@ async def call_provider(  # noqa: PLR0913
         config.name,
         wire,
     )
-    if (unfinished := unfinished_answer_error(config.name, reason)) is not None:
+    if (unfinished := unfinished_answer_error(config.name, reason, usage)) is not None:
         raise unfinished
     return content, tool_calls, usage
 
@@ -299,4 +319,4 @@ def parse_stream_chunk(
     try:
         return wire.parse_stream_chunk(chunk)
     except (ArithmeticError, AttributeError, KeyError, IndexError, TypeError, ValueError) as exc:
-        raise _invalid_stream(model, str(chunk)) from exc
+        raise _invalid_stream(model, str(chunk), wire.parse_usage(chunk)) from exc
