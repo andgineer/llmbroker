@@ -387,7 +387,7 @@ The `reason` field has one of five values:
 | `empty_pool` | the registry contains no models | populate it — see [Updating the model list](#sync) and [Servers & clusters](server.md#sync) |
 | `no_keys` | models exist, but their API keys are unavailable for this call | configure keys — see [API keys](secrets.md) |
 | `all_disabled` | every model is [disabled by hand](disable.md) | enable at least one |
-| `timeout` | `wait` expired while waiting for an available model or a reply | increase `wait` or retry later |
+| `timeout` | no model became available or replied within `wait` | increase `wait` or retry later |
 | `excluded` | no model can be used for this request; for example, providers rejected every available key | inspect individual attempts in the call journal |
 
 The first three values indicate a configuration problem, so retrying without a
@@ -398,6 +398,11 @@ A streamed call reports the same five reasons before its first chunk. It differs
 one thing: it never tries the same model twice, so where `ask` keeps waiting for a
 model to come back, the stream ends at once with `timeout` and `retry_at` naming the
 moment it returns. See [Streaming](async.md#budget).
+
+`ask` waits only while waiting can help. If every model is temporarily excluded and
+`wait` ends before the first of them returns, `ask` also ends at once, with the same
+`timeout` and `retry_at`. An application that retries should wait until `retry_at`:
+an earlier attempt is likely to end the same way.
 
 `retry_at` is set when no model is currently available but the broker knows when
 one model's temporary exclusion ends. It is not set for `empty_pool`, `no_keys`,

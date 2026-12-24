@@ -4,8 +4,7 @@
 
 | # | Plan | Readiness | Outcome |
 |---|---|---|---|
-| 1 | [Futile wait](futile-wait.md) | Source-bound | Return control when every eligible model is cooling beyond the caller's deadline. |
-| 2 | [Provider-reported token usage](token-usage.md) | Functional | Expose usage on direct streams and preserve detailed token counts across direct and pooled calls. |
+| 1 | [Provider-reported token usage](token-usage.md) | Functional | Expose usage on direct streams and preserve detailed token counts across direct and pooled calls. |
 
 The order is priority. No rows need a joint release. For a functional item, settle
 its public contract and tests before handing it to an implementer.

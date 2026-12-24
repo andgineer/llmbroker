@@ -5,6 +5,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from support import CLOCK_SLACK
 
 from llmbroker.broker.pool import LLMPool
 from llmbroker.exceptions import NoLLMAvailableError
@@ -289,6 +290,97 @@ async def test_cooldown_expiry_alone_does_not_admit_a_slot_at_capacity():
     pool._slots["a"].in_flight = 1  # emulate a sibling call still running, at capacity
     with pytest.raises(NoLLMAvailableError):
         await pool.acquire(time.monotonic() + 0.3, payable=_PAYABLE)
+
+
+async def test_a_cooldown_past_the_deadline_ends_the_wait_at_once():
+    pool = LLMPool()
+    cfg = _cfg("a")
+    await pool.add(cfg)
+    await pool.cool_down(cfg, 30)
+
+    started = time.monotonic()
+    with pytest.raises(NoLLMAvailableError) as exc_info:
+        await pool.acquire(started + 2.0, payable=_PAYABLE)
+
+    assert time.monotonic() - started < 1.0
+    assert exc_info.value.reason == "timeout"
+    assert exc_info.value.retry_at == pool.state("a").cooldown_until
+
+
+async def test_the_nearest_cooldown_inside_the_budget_is_waited_for():
+    pool = LLMPool()
+    for name, delay in (("a", 30), ("b", 0.1)):
+        await pool.add(_cfg(name))
+        await pool.cool_down(_cfg(name), delay)
+
+    picked = await pool.acquire(time.monotonic() + 2.0, payable=_PAYABLE)
+    assert picked.name == "b"
+
+
+async def test_a_call_in_flight_on_a_cooling_model_keeps_the_wait():
+    """That call may answer, which is the one thing that ends a cooldown early."""
+    pool = LLMPool()
+    cfg = _cfg("a")
+    await pool.add(cfg)
+    await pool.cool_down(cfg, 30)
+    pool._slots["a"].in_flight = 1
+
+    started = time.monotonic()
+    with pytest.raises(NoLLMAvailableError) as exc_info:
+        await pool.acquire(started + 0.3, payable=_PAYABLE)
+    assert time.monotonic() - started >= 0.3 - CLOCK_SLACK
+    assert exc_info.value.reason == "timeout"
+
+
+async def test_an_answer_on_a_cooling_model_hands_its_slot_to_the_waiter():
+    pool = LLMPool()
+    cfg = _cfg("a")
+    await pool.add(cfg)
+    await pool.cool_down(cfg, 30)
+    pool._slots["a"].in_flight = 1
+
+    waiter = asyncio.ensure_future(pool.acquire(time.monotonic() + 2.0, payable=_PAYABLE))
+    await asyncio.sleep(0.05)
+    assert not waiter.done()
+
+    pool.clear_cooling("a")
+    await pool.release(cfg)
+    assert (await waiter).name == "a"
+
+
+async def test_a_busy_sibling_keeps_the_wait_beside_a_cooling_model():
+    pool = LLMPool()
+    cooling = _cfg("a")
+    await pool.add(cooling)
+    await pool.add(_cfg("b", parallel=1))
+    await pool.cool_down(cooling, 30)
+    busy = await pool.acquire(time.monotonic(), payable=_PAYABLE)
+    assert busy.name == "b"
+
+    waiter = asyncio.ensure_future(pool.acquire(time.monotonic() + 2.0, payable=_PAYABLE))
+    await asyncio.sleep(0.05)
+    assert not waiter.done()
+
+    await pool.release(busy)
+    assert (await waiter).name == "b"
+
+
+async def test_a_queued_caller_ends_when_the_last_model_starts_cooling():
+    pool = LLMPool()
+    await pool.add(_cfg("a", parallel=1))
+    held = await pool.acquire(time.monotonic(), payable=_PAYABLE)
+
+    waiter = asyncio.ensure_future(pool.acquire(time.monotonic() + 2.0, payable=_PAYABLE))
+    await asyncio.sleep(0.05)
+    assert not waiter.done()
+
+    cooled_at = time.monotonic()
+    await pool.cool_down(held, 30)
+    with pytest.raises(NoLLMAvailableError) as exc_info:
+        await waiter
+    assert time.monotonic() - cooled_at < 1.0
+    assert exc_info.value.reason == "timeout"
+    assert exc_info.value.retry_at == pool.state("a").cooldown_until
 
 
 async def test_curated_order_preferred_best_available_takes_all_traffic():

@@ -390,6 +390,28 @@ stream's own answer already carries the moment a candidate returns, so a caller 
 wants to wait can, while a caller with a fallback — the case the pool exists beside —
 does not pay for a wait it did not ask for.
 
+### a-budget-is-not-slept-out-for-a-known-outcome
+
+**Blocks:** holding a caller for its whole `wait` when every model it could use is
+cooling past that deadline; a separate reason value for that early exit; ending early
+on a *prediction* — that a model returning shortly before the deadline has no time left
+to answer; waiting past the budget for the cooldown; and sending to a cooling model
+because the caller cannot wait for it.
+**Why:** a cooldown carries the instant it ends and nothing shortens it but that model
+answering a call already in flight, so with no such call the outcome of the wait is a
+fact, not a forecast. Sleeping it out buys nothing and charges the caller the pool
+exists beside — the host with a fallback — its whole budget on every call of an outage,
+which is exactly when the fallback is needed. The answer is the one the budget's expiry
+would have given, `timeout` with `retry_at`, because the host's question is the same:
+come back later, or fall back now. A stream is already told this the same way
+([`a-stream-reports-what-can-come-back`](#a-stream-reports-what-can-come-back)). The
+line is drawn at proof: how long a model takes to answer is not known the way its
+cooldown is, so a model that returns inside the budget is always waited for.
+**Accepted cost:** a model or a key that a re-read would have brought in during the
+budget is not waited for; the exhaustion itself triggers that re-read, at once rather
+than at the deadline. And a host that retries in a tight loop without reading
+`retry_at` is no longer slowed by the sleep, as it already is not with a zero budget.
+
 ### an-empty-answer-is-a-failure
 
 A 200 carrying a well-formed completion with no text and no tool calls is not an

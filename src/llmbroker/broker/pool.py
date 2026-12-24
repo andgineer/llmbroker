@@ -197,6 +197,18 @@ class LLMPool:
             wakeups.append(queue_deadline - time.monotonic())
         return min(wakeups) if wakeups else None
 
+    @staticmethod
+    def _wait_is_futile(candidates: list[_Slot], now: datetime, queue_deadline: float) -> bool:
+        """Whether no candidate can come free before the deadline. A call in flight on
+        a cooling model may still answer, and only that ends a cooldown early."""
+        left = queue_deadline - time.monotonic()
+        return all(
+            s.in_flight == 0
+            and s.cooldown_until is not None
+            and (s.cooldown_until - now).total_seconds() > left
+            for s in candidates
+        )
+
     def _exhaustion_reason(
         self,
         exclude: frozenset[str],
@@ -387,12 +399,18 @@ class LLMPool:
                     return taken
                 if not candidates:
                     self._raise_exhausted(exclude, payable, preset)
-                if queue_deadline is not None and time.monotonic() >= queue_deadline:
-                    raise NoLLMAvailableError(
-                        "no LLM slot came free within wait",
-                        reason="timeout",
-                        retry_at=self._earliest_return(candidates, now),
-                    )
+                if queue_deadline is not None:
+                    message = None
+                    if time.monotonic() >= queue_deadline:
+                        message = "no LLM slot came free within wait"
+                    elif self._wait_is_futile(candidates, now, queue_deadline):
+                        message = "no LLM returns from its cooldown within wait"
+                    if message is not None:
+                        raise NoLLMAvailableError(
+                            message,
+                            reason="timeout",
+                            retry_at=self._earliest_return(candidates, now),
+                        )
                 timeout = self._wake_timeout(now, queue_deadline, candidates)
                 try:
                     await asyncio.wait_for(self._cond.wait(), timeout)

@@ -257,6 +257,55 @@ def test_a_client_error_already_seen_outranks_the_expired_budget():
     asyncio.run(run())
 
 
+def _rate_limited(retry_after: int) -> httpx.HTTPStatusError:
+    return httpx.HTTPStatusError(
+        "slow down",
+        request=httpx.Request("POST", "https://x/v1/chat/completions"),
+        response=httpx.Response(429, headers={"Retry-After": str(retry_after)}),
+    )
+
+
+def test_a_call_whose_only_model_cools_past_the_budget_ends_at_once():
+    async def run():
+        pool = await _pool(_cfg())
+        router = Router(pool, _RecordingStore())
+        captured: list = []
+        with patch(_PATCH, new=_fake_provider(captured, raises=_rate_limited(30))):
+            started = time.monotonic()
+            with pytest.raises(NoLLMAvailableError) as exc_info:
+                await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=5.0)
+            elapsed = time.monotonic() - started
+
+        assert elapsed < 2.0
+        assert exc_info.value.reason == "timeout"
+        assert exc_info.value.retry_at == pool.state("p1").cooldown_until
+        assert len(captured) == 1
+
+    asyncio.run(run())
+
+
+def test_a_later_call_on_a_pool_cooling_past_its_budget_opens_no_request():
+    async def run():
+        pool = await _pool(_cfg())
+        router = Router(pool, _RecordingStore())
+        captured: list = []
+        with patch(_PATCH, new=_fake_provider(captured, raises=_rate_limited(30))):
+            with pytest.raises(NoLLMAvailableError):
+                await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=0)
+            captured.clear()
+            started = time.monotonic()
+            with pytest.raises(NoLLMAvailableError) as exc_info:
+                await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=5.0)
+            elapsed = time.monotonic() - started
+
+        assert elapsed < 2.0
+        assert exc_info.value.reason == "timeout"
+        assert exc_info.value.retry_at == pool.state("p1").cooldown_until
+        assert captured == []
+
+    asyncio.run(run())
+
+
 def test_ceiling_bound_timeout_cools_the_model_and_fails_over():
     async def run():
         pool = await _pool(_cfg("a"), _cfg("b"))

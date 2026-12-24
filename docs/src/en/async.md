@@ -167,6 +167,10 @@ first of them returns, so the application can retry later or fall back to anothe
 model; `reason="excluded"` still means no model can serve the request at all. See
 [When nobody can answer](usage.md#errors).
 
+`ask` ends at once too, with the same `timeout` and `retry_at`, when its `wait` is
+shorter than the time until the first model returns. In both cases, wait until
+`retry_at` before retrying.
+
 A model that returned no data within `wait` is temporarily excluded from
 selection. If the model had already started responding, that temporary exclusion
 does not apply. In both cases, the broker remembers which `wait` value was too

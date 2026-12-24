@@ -284,6 +284,32 @@ def test_a_cooling_pool_ends_a_stream_in_timeout_naming_when_it_is_back(status, 
     assert elapsed < 5  # no cooldown was waited out
 
 
+@pytest.mark.parametrize("kwargs", [{}, {"fastest_of": 2}], ids=["single", "raced"])
+def test_a_stream_opened_on_a_pool_cooling_past_its_budget_ends_at_once(kwargs):
+    async def run():
+        cfg = _cfg("a", "a")
+        pool = await _pool(cfg)
+        await pool.cool_down(cfg, 30)
+        router = Router(pool, _RecordingStore())
+        opened: list = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            opened.append(request)
+            return httpx.Response(503)
+
+        _mount(router, handler)
+        started = time.monotonic()
+        with pytest.raises(NoLLMAvailableError) as excinfo:
+            await _drain(router, wait=2.0, **kwargs)
+        elapsed = time.monotonic() - started
+        return excinfo.value, elapsed, opened, pool.state("a").cooldown_until
+
+    exc, elapsed, opened, back_at = asyncio.run(run())
+    assert (exc.reason, exc.retry_at) == ("timeout", back_at)
+    assert elapsed < 1.0
+    assert opened == []
+
+
 def test_every_candidate_rejecting_the_request_raises_the_provider_error_on_a_stream():
     """A request every candidate refused is still the caller's own to fix: the provider's
     error outranks any report about the pool, and nothing was cooled."""
@@ -345,9 +371,9 @@ def test_a_budget_spent_before_any_delta_names_when_the_pool_comes_back():
     assert exc.retry_at - datetime.now(UTC) > timedelta(seconds=30)
 
 
-def test_ask_and_stream_report_the_same_pool_state_and_only_ask_waits():
-    """One pool state, two surfaces: the same reason and the same moment the pool
-    returns, and the difference is the queuing a stream does not do."""
+def test_ask_and_stream_report_the_same_pool_state_and_neither_waits_past_its_budget():
+    """One pool state, two surfaces: the same reason, the same moment the pool returns,
+    and no budget slept out on a cooldown that outlasts it."""
 
     async def run(surface):
         pool = await _pool(_cfg("a", "a"), _cfg("b", "b"))
@@ -356,9 +382,9 @@ def test_ask_and_stream_report_the_same_pool_state_and_only_ask_waits():
         started = time.monotonic()
         with pytest.raises(NoLLMAvailableError) as excinfo:
             if surface == "ask":
-                await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=0.3)
+                await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=2.0)
             else:
-                await _drain(router, wait=0.3)
+                await _drain(router, wait=2.0)
         return excinfo.value, time.monotonic() - started
 
     async def both():
@@ -369,8 +395,38 @@ def test_ask_and_stream_report_the_same_pool_state_and_only_ask_waits():
     assert streamed.retry_at is not None
     assert asked.retry_at is not None
     assert abs(streamed.retry_at - asked.retry_at) < timedelta(seconds=5)
-    assert ask_elapsed >= 0.3 - CLOCK_SLACK  # the completion queued for the cooldown
-    assert stream_elapsed < 0.3  # the stream did not
+    assert ask_elapsed < 1.0
+    assert stream_elapsed < 1.0
+
+
+def test_only_ask_waits_for_a_cooldown_that_ends_inside_its_budget():
+    """The difference between the surfaces: a completion queues for the model it has
+    already tried, a stream reports when that model is back."""
+
+    async def run(surface):
+        router = Router(await _pool(_cfg("a", "a")), _RecordingStore())
+        replies = [
+            httpx.Response(429, text="busy", headers={"Retry-After": "1"}),
+            httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]}),
+        ]
+        _mount(router, lambda _r: replies.pop(0))
+        started = time.monotonic()
+        if surface == "ask":
+            reply = await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=5.0)
+            return reply.text, time.monotonic() - started
+        with pytest.raises(NoLLMAvailableError) as excinfo:
+            await _drain(router, wait=5.0)
+        return excinfo.value, time.monotonic() - started
+
+    async def both():
+        return await run("stream"), await run("ask")
+
+    (streamed, stream_elapsed), (asked, ask_elapsed) = asyncio.run(both())
+    assert streamed.reason == "timeout"
+    assert streamed.retry_at is not None
+    assert stream_elapsed < 0.5
+    assert asked == "ok"
+    assert ask_elapsed >= 1.0 - CLOCK_SLACK
 
 
 # --------------------------------------------------------------------------- #

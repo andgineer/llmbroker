@@ -441,6 +441,26 @@ async def test_a_key_stored_while_the_pool_is_exhausted_answers_the_same_call(mo
         assert (await broker.ask("hi", wait=0)).text == "ok"
 
 
+async def test_a_key_stored_while_the_pool_cools_past_the_budget_answers_at_once(monkeypatch):
+    """The re-read runs at the start of the budget, while there is time left to answer."""
+    provider = AsyncMock(return_value=("ok", None, None))
+    monkeypatch.setattr(_PATCH, provider)
+    secrets = DictSecrets({"K": "key"})
+    registry = _CountingRegistry(_partly_keyed())
+    async with _broker(registry, secrets=secrets, sync_interval=None) as broker:
+        await broker.ensure_pool()
+        await broker._pool.cool_down(broker._pool.config("p1"), 30)
+        secrets._mapping["K2"] = "landed"
+
+        started = time.monotonic()
+        reply = await broker.ask("hi", wait=2.0)
+        elapsed = time.monotonic() - started
+
+    assert reply.llm_name == "p2"
+    assert elapsed < 1.0
+    assert provider.await_count == 1
+
+
 # ── The second pass ends at the caller's own deadline ────────────────────────
 
 

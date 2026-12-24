@@ -141,6 +141,12 @@ never leaves a half-recorded attempt behind it.
   no validation of its own — `0` is the boundary that carries the special
   meaning.
 
+**A positive budget is spent only on a wait that can end inside it.** Where every
+model the call could use is cooling past the deadline and none of them is answering
+another call, the call ends at once with the answer the budget's expiry would have
+given
+([`decisions.md`](../decisions.md#a-budget-is-not-slept-out-for-a-known-outcome)).
+
 **For a stream, `wait` bounds the whole answer, measured in provider time.** The
 budget covers acquiring a slot, reaching the first delta and everything after it,
 so an answer is inside it or not however it was chunked — a model that opens at
