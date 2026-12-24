@@ -1,0 +1,15 @@
+ERROR    llmbroker.broker:catalog.py:387 pool degraded, no failover left: 1 of 1 providers usable
+ERROR    llmbroker.broker:router.py:740 llmbroker: store.record failed
+Traceback (most recent call last):
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/router.py", line 737, in _log_call
+    await self._store.record(call)
+  File "/home/runner/work/llmbroker/llmbroker/tests/test_sync_stream.py", line 631, in record
+    raise OSError("journal is unavailable")
+OSError: journal is unavailable
+ERROR    llmbroker.broker:router.py:740 llmbroker: store.record failed
+Traceback (most recent call last):
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/router.py", line 737, in _log_call
+    await self._store.record(call)
+  File "/home/runner/work/llmbroker/llmbroker/tests/test_sync_stream.py", line 631, in record
+    raise OSError("journal is unavailable")
+OSError: journal is unavailable

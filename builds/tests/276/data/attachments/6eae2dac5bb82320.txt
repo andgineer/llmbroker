@@ -1,0 +1,2 @@
+ERROR    llmbroker.broker:catalog.py:387 pool degraded, no failover left: 1 of 1 providers usable
+WARNING  llmbroker.broker:refresher.py:165 sync refresh failed, continuing on the current config: failed reading https://raw.githubusercontent.com/andgineer/llmbroker/main/src/llmbroker/presets/freetier.gen2.toml: IncompleteRead(7 bytes read)
