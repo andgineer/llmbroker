@@ -117,7 +117,9 @@ rating, is the signal that already orders the pool
 
 It bounds both halves of a call: how long the broker may queue for a slot, and
 how long the picked model may take to answer, so a provider that accepts the
-connection and then hangs cannot outlive the budget.
+connection and then hangs cannot outlive the budget. The pass that follows a
+re-read of an exhausted pool runs inside the same budget
+([`model-list.md`](model-list.md#the-four-triggers)).
 
 It does **not** bound the broker's own bookkeeping between attempts. Each failed
 attempt is journaled before the next starts, so a call failing over across

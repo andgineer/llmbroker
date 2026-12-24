@@ -4,12 +4,15 @@ debounced, so a pool that stays exhausted under traffic does not storm the ports
 
 import asyncio
 import logging
+import time
 from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from support import CLOCK_SLACK
 
+from llmbroker import chat
 from llmbroker.broker import presets
 from llmbroker.broker.broker import AsyncBroker
 from llmbroker.exceptions import NoLLMAvailableError
@@ -309,3 +312,123 @@ async def test_a_key_stored_while_the_pool_is_exhausted_answers_the_same_call(mo
         broker._next_exhaustion_rebuild = float("-inf")
 
         assert (await broker.ask("hi", wait=0)).text == "ok"
+
+
+# ── The second pass ends at the caller's own deadline ────────────────────────
+
+
+class _SlowRereadSecrets(_ListingSecrets):
+    """A listing that outlasts one tick of a coarse clock, so a budget the first pass
+    spent reads as spent however early its timer fired."""
+
+    async def refs(self, prefix=""):
+        await asyncio.sleep(2 * CLOCK_SLACK + 0.01)
+        return await super().refs(prefix)
+
+
+def _provider(captured, secrets, *, first, second):
+    """``p1`` runs ``first`` while K2 lands in the store; ``p2`` runs ``second``."""
+
+    async def fake(config, api_key, messages, tools, *, client=None, timeout=None, params=None):
+        captured.append((config.name, timeout))
+        if config.name == "p1":
+            secrets._mapping["K2"] = "landed"
+            return await first()
+        return await second()
+
+    return fake
+
+
+async def _hang():
+    await asyncio.sleep(30)
+
+
+async def _answer():
+    return "ok", None, None
+
+
+async def _reject_the_key_after_a_while():
+    await asyncio.sleep(0.2)
+    raise _http_status_error(401)
+
+
+async def test_a_second_pass_gets_only_what_the_first_left_of_the_budget(monkeypatch):
+    """The first model spends part of the budget before its key is rejected, and the one
+    whose key has just landed hangs: the caller is held for one budget, not a ceiling."""
+    monkeypatch.setattr(chat, "HTTP_TIMEOUT", 5.0)
+    secrets = DictSecrets({"K": "key"})
+    captured: list = []
+    monkeypatch.setattr(
+        _PATCH,
+        _provider(captured, secrets, first=_reject_the_key_after_a_while, second=_hang),
+    )
+    registry = _CountingRegistry(_partly_keyed())
+    async with _broker(registry, secrets=secrets, sync_interval=None) as broker:
+        await broker.ensure_pool()
+        started = time.monotonic()
+        with pytest.raises(NoLLMAvailableError) as exc_info:
+            await broker.ask("hi", wait=1.0)
+        elapsed = time.monotonic() - started
+
+    assert exc_info.value.reason == "timeout"
+    assert [name for name, _ in captured] == ["p1", "p2"]
+    assert captured[1][1] <= 1.0 - 0.2 + CLOCK_SLACK
+    assert 1.0 - CLOCK_SLACK <= elapsed < 3.0
+
+
+async def test_a_budget_the_first_pass_spent_opens_no_second_attempt(monkeypatch):
+    """The re-read still runs, for the next call's sake; this one keeps its own error."""
+    monkeypatch.setattr(chat, "HTTP_TIMEOUT", 5.0)
+    secrets = _SlowRereadSecrets({"K": "key"})
+    captured: list = []
+    monkeypatch.setattr(_PATCH, _provider(captured, secrets, first=_hang, second=_answer))
+    registry = _CountingRegistry(_partly_keyed())
+    async with _broker(registry, secrets=secrets, sync_interval=None) as broker:
+        await broker.ensure_pool()
+        at_start = registry.loads
+        with pytest.raises(NoLLMAvailableError) as exc_info:
+            await broker.ask("hi", wait=0.3)
+
+        assert registry.loads == at_start + 1
+        assert [name for name, _ in captured] == ["p1"]
+        assert exc_info.value.reason == "timeout"
+        assert "while an LLM was answering" in str(exc_info.value)
+        assert (await broker.ask("hi", wait=5.0)).llm_name == "p2"
+
+
+async def test_a_negative_wait_opens_no_second_attempt(monkeypatch):
+    """A budget spent before the call is spent for the pass after a re-read too."""
+    provider = AsyncMock(return_value=("ok", None, None))
+    monkeypatch.setattr(_PATCH, provider)
+    registry = _CountingRegistry(_partly_keyed())
+    async with _broker(registry, sync_interval=None) as broker:
+        await broker.ensure_pool()
+        at_start = registry.loads
+        with pytest.raises(NoLLMAvailableError):
+            await broker.ask("hi", wait=-1.0)
+        assert registry.loads == at_start + 1
+        assert provider.await_count == 0
+
+
+@pytest.mark.parametrize(("wait", "bounded"), [(10.0, True), (0, False), (None, False)])
+async def test_a_key_landing_on_an_exhausted_pool_answers_whatever_the_wait(
+    monkeypatch,
+    wait,
+    bounded,
+):
+    """A pool exhausted at once leaves the budget whole. Only a positive ``wait`` bounds
+    the second pass: the others asked for the global ceiling."""
+    provider = AsyncMock(return_value=("ok", None, None))
+    monkeypatch.setattr(_PATCH, provider)
+    secrets = DictSecrets({})
+    async with _broker(_CountingRegistry([_cfg()]), secrets=secrets, sync_interval=None) as broker:
+        await broker.ensure_pool()
+        secrets._mapping["K"] = "stored-now"
+
+        assert (await broker.ask("hi", wait=wait)).text == "ok"
+
+    timeout = provider.await_args.kwargs["timeout"]
+    if bounded:
+        assert 5.0 < timeout <= 10.0 + CLOCK_SLACK
+    else:
+        assert timeout == chat.HTTP_TIMEOUT

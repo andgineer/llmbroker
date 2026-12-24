@@ -2,6 +2,7 @@
 journal rows carry and the keys it may pay with. Built by the broker only."""
 
 import logging
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from copy import copy
 from datetime import UTC, datetime, timedelta
@@ -129,6 +130,8 @@ class AsyncLLMs:
     ) -> AsyncResult:
         preset = self._preset if preset is None else check_preset(preset)
         await self._ensure_pool()
+        # An unset or zero ``wait`` leaves every attempt on the global ceiling.
+        deadline = time.monotonic() + wait if wait else None
         try:
             return await self._router.chat(
                 self._ring,
@@ -145,8 +148,10 @@ class AsyncLLMs:
         except NoLLMAvailableError as exc:
             if not await self._on_exhausted(exc, self._ring, preset):
                 raise
+            if deadline is not None and time.monotonic() >= deadline:
+                raise
         # The ports were re-read inside this request, so it may as well have the
-        # answer. ``wait=0``: a second pass may not spend the budget twice.
+        # answer: queuing for nothing, and only on what the first pass left.
         return await self._router.chat(
             self._ring,
             messages,
@@ -158,6 +163,7 @@ class AsyncLLMs:
             fastest_of=fastest_of,
             parallel_recovery=parallel_recovery,
             response_format=response_format,
+            _answer_deadline=deadline,
         )
 
     def stream(  # noqa: PLR0913 - the call knobs, one keyword each

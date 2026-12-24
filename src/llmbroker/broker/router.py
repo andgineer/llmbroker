@@ -142,6 +142,7 @@ class Router:
         fastest_of: int | None = None,
         parallel_recovery: bool = True,
         response_format: dict | None = None,
+        _answer_deadline: float | None = None,
     ) -> AsyncResult:
         _check_lanes(fastest_of, parallel_recovery)
         routed = self._route(
@@ -159,6 +160,7 @@ class Router:
             timeout_message="the wait budget ran out while an LLM was answering",
             fastest_of=fastest_of,
             parallel_recovery=parallel_recovery,
+            _answer_deadline=_answer_deadline,
         )
         async with aclosing(routed) as results:
             return await anext(results)
@@ -176,6 +178,7 @@ class Router:
         fastest_of: int | None = None,
         parallel_recovery: bool = True,
         receipt: CallReceipt | None = None,
+        _answer_deadline: float | None = None,
     ) -> AsyncGenerator[_Produced, None]:
         """Run one call over the pool, failing over between LLMs and racing distinct
         candidates where the caller or the pool's own recovery asks for it. The sole
@@ -183,7 +186,9 @@ class Router:
         queue_deadline = None if wait is None else time.monotonic() + wait
         # wait=0 is "do not queue", not "answer instantly": it bounds slot
         # acquisition only, leaving the attempt on the global ceiling.
-        answer_deadline = queue_deadline if wait else None
+        answer_deadline = _answer_deadline
+        if answer_deadline is None and wait:
+            answer_deadline = queue_deadline
         call = _Call(
             attempt=attempt,
             ring=ring,

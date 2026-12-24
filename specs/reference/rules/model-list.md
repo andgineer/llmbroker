@@ -381,11 +381,13 @@ rebuild happens per process per day, not per request
    **The call that carried the re-read takes the answer with it.** The re-read
    happens inside that request, so the caller has already paid its latency; leaving
    it with the error as well would be paying twice for nothing. It takes one more
-   pass over the pool, and that pass queues for nothing — a caller's `wait` is a
-   promise about how long it may be held, and a second pass may not spend it again.
-   So the pass succeeds exactly when the re-read made a model answerable at once,
-   which is the case it exists for. Nothing is retried past the first delta of a
-   stream (invariant 18).
+   pass over the pool, and a caller's `wait` is a promise about how long it may be
+   held, so that pass may not spend it again: a completion's queues for nothing and
+   ends at the deadline the call started with, and a stream carries on under its
+   own. A budget already spent leaves the first error standing, and the re-read
+   serves the next call. So the pass succeeds exactly when the re-read made a model
+   answerable within what was left, which is the case it exists for. Nothing is
+   retried past the first delta of a stream (invariant 18).
 
    **A key that is not the only one a caller holds waits for the slow clock**, and
    that is deliberate: while some model still answers, the caller is being served,

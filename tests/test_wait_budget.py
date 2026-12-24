@@ -118,6 +118,25 @@ def test_wait_zero_means_do_not_queue_not_answer_instantly():
     asyncio.run(run())
 
 
+def test_a_deadline_given_from_outside_bounds_a_pass_that_does_not_queue():
+    """The pass after a re-read: ``wait=0`` still bounds slot acquisition alone, and the
+    attempt runs on what the original call has left."""
+
+    async def run():
+        router = Router(await _pool(_cfg()), _RecordingStore())
+        captured: list = []
+        with patch(_PATCH, new=_fake_provider(captured)):
+            await router.chat(
+                make_ring(),
+                [{"role": "user", "content": "hi"}],
+                wait=0,
+                _answer_deadline=time.monotonic() + 10.0,
+            )
+        assert 9.0 < captured[0] <= 10.0 + CLOCK_SLACK
+
+    asyncio.run(run())
+
+
 # ---------------------------------------------------------------------------
 # Silence for the whole budget cools the model
 # ---------------------------------------------------------------------------

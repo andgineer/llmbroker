@@ -4,20 +4,19 @@
 
 | # | Plan | Readiness | Outcome |
 |---|---|---|---|
-| 1 | [Retry deadline after a key refresh](host-gaps.md#1-a-callers-budget-holds-across-the-pass-that-follows-a-re-read) | Source-bound | Keep the second completion pass within the caller's original provider budget. |
-| 2 | [Synchronous rebuild](host-gaps.md#2-the-synchronous-broker-re-reads-its-keys-on-request) | Source-bound | Let synchronous hosts reload keys through the public API. |
-| 3 | [One rebuild per refresh](refresh-rebuild.md) | Source-bound | Avoid reading the installation twice after a successful background sync. |
-| 4 | [Rating after a failed write](rating-acknowledgement.md) | Source-bound | Deliver the answer and refuse a rating if its call record was never acknowledged. |
-| 5 | [Futile wait](futile-wait.md) | Source-bound after the retry deadline | Return control when every eligible model is cooling beyond the caller's deadline. |
-| 6 | [Default secret enumeration](host-gaps.md#3-the-default-secrets-can-say-which-names-they-hold) | Source-bound | Let hosts compose the default secrets resolver with their own stores. |
-| 7 | [Catalog compatibility check](catalog-generations.md#batch-1--the-compatibility-check) | Source-bound | Verify candidate catalogs against released readers. |
-| 8 | [Catalog upgrade notices](catalog-generations.md#batch-2--upgrade-notices) | Source-bound after the compatibility check | Tell an installed reader when it must upgrade. |
-| 9 | [Routing latency bound in snapshots](caller-visibility.md#learned-latency-bound) | Functional | Show hosts the per-model latency bound used by routing. |
-| 10 | [Usage on direct streams](caller-visibility.md#usage-on-a-streamed-direct-call) | Functional | Expose provider-reported usage to callers consuming paid streams. |
-| 11 | [Direct-call journal](direct-call-journal.md) | Functional | Let a host inspect named-model calls through its broker's journal. |
+| 1 | [Synchronous rebuild](host-gaps.md#1-the-synchronous-broker-re-reads-its-keys-on-request) | Source-bound | Let synchronous hosts reload keys through the public API. |
+| 2 | [One rebuild per refresh](refresh-rebuild.md) | Source-bound | Avoid reading the installation twice after a successful background sync. |
+| 3 | [Rating after a failed write](rating-acknowledgement.md) | Source-bound | Deliver the answer and refuse a rating if its call record was never acknowledged. |
+| 4 | [Futile wait](futile-wait.md) | Source-bound | Return control when every eligible model is cooling beyond the caller's deadline. |
+| 5 | [Default secret enumeration](host-gaps.md#2-the-default-secrets-can-say-which-names-they-hold) | Source-bound | Let hosts compose the default secrets resolver with their own stores. |
+| 6 | [Catalog compatibility check](catalog-generations.md#batch-1--the-compatibility-check) | Source-bound | Verify candidate catalogs against released readers. |
+| 7 | [Catalog upgrade notices](catalog-generations.md#batch-2--upgrade-notices) | Source-bound after the compatibility check | Tell an installed reader when it must upgrade. |
+| 8 | [Routing latency bound in snapshots](caller-visibility.md#learned-latency-bound) | Functional | Show hosts the per-model latency bound used by routing. |
+| 9 | [Usage on direct streams](caller-visibility.md#usage-on-a-streamed-direct-call) | Functional | Expose provider-reported usage to callers consuming paid streams. |
+| 10 | [Direct-call journal](direct-call-journal.md) | Functional | Let a host inspect named-model calls through its broker's journal. |
 
-The order is priority. The retry deadline precedes futile wait, and the catalog compatibility
-check precedes upgrade notices. No rows need a joint release. For a functional item, settle
+The order is priority. The catalog compatibility check
+precedes upgrade notices. No rows need a joint release. For a functional item, settle
 its public contract and tests before handing it to an implementer.
 
 ## Detail horizon
