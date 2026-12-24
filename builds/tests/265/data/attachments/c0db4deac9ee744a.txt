@@ -1,3 +1,0 @@
-WARNING  llmbroker.broker:pool.py:468 LLM silent cooling for 60s
-WARNING  llmbroker.broker:pool.py:468 LLM broken cooling for 60s
-WARNING  llmbroker.broker:pool.py:468 LLM silent cooling for 120s
