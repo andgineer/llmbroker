@@ -17,7 +17,7 @@
 | src/llmbroker/broker/curated.py           |       64 |        0 |    100% |           |
 | src/llmbroker/broker/keyring.py           |       73 |        1 |     99% |        16 |
 | src/llmbroker/broker/learning.py          |       67 |        0 |    100% |           |
-| src/llmbroker/broker/llms.py              |      116 |        0 |    100% |           |
+| src/llmbroker/broker/llms.py              |      120 |        0 |    100% |           |
 | src/llmbroker/broker/merge.py             |       65 |        0 |    100% |           |
 | src/llmbroker/broker/model\_list\_file.py |       62 |        0 |    100% |           |
 | src/llmbroker/broker/pool.py              |      208 |        0 |    100% |           |
@@ -27,7 +27,7 @@
 | src/llmbroker/broker/report.py            |       25 |        0 |    100% |           |
 | src/llmbroker/broker/result.py            |      138 |        3 |     98% |187, 203, 205 |
 | src/llmbroker/broker/route\_state.py      |       52 |        0 |    100% |           |
-| src/llmbroker/broker/router.py            |      297 |       20 |     93% |120, 209-210, 214, 323-325, 368, 376-380, 405, 464-465, 594-595, 735-736 |
+| src/llmbroker/broker/router.py            |      299 |       20 |     93% |120, 214-215, 219, 328-330, 373, 381-385, 410, 469-470, 599-600, 740-741 |
 | src/llmbroker/broker/source.py            |       48 |        2 |     96% |     29-30 |
 | src/llmbroker/broker/stamps.py            |       35 |        3 |     91% | 42, 56-57 |
 | src/llmbroker/broker/stats.py             |       15 |        0 |    100% |           |
@@ -71,7 +71,7 @@
 | src/llmbroker/wire/protocol.py            |       10 |        0 |    100% |           |
 | src/llmbroker/wire/responses.py           |      140 |        3 |     98% |43, 53, 104 |
 | src/llmbroker/wire/usage.py               |       15 |        0 |    100% |           |
-| **TOTAL**                                 | **5198** |  **131** | **97%** |           |
+| **TOTAL**                                 | **5204** |  **131** | **97%** |           |
 
 
 ## Setup coverage badge
