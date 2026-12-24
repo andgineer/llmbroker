@@ -30,7 +30,7 @@ Concretization is rolling:
 
 1. Before handing off the first row, bind it to the current modules, call paths,
    tests and spec edits. That binding lives in the plan itself.
-2. After its implementation and review, read its `Handover`, inspect the new source
+2. After its implementation and review, read its handover, inspect the new source
    and re-evaluate the rest of the queue. Remove work the code already did, split or
    combine items whose seams moved, and only then make the next row source-bound.
 3. A later row that is already source-bound is still revalidated, not rewritten in

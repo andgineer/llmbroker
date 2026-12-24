@@ -146,18 +146,20 @@ Any request to implement a plan — "выполни очередной план"
    it. Deletion happens only after review and merge, when the maintainer asks — then the file and
    its row in `specs/plans/README.md` go together. There is no archive: a finished or
    superseded plan is deleted, and what outlives it is already in `specs/reference/`.
-9. **Close with a review handover** — in the final message *and* appended to the plan file as a
-   `## Handover` section, so it outlives the session: which plan sections are done, what was done
-   differently from the plan and why (stale plan, code disagreed, a better route), what was
+9. **Close with a review handover in the final message**: which plan sections are done, what was
+   done differently from the plan and why (stale plan, code disagreed, a better route), what was
    deliberately left out, decisions taken during implementation that the plan did not make, and
-   the gate results. The `invoke downstream` result is stated per host, with every regression in
-   it classified as one of the three kinds above; for an intended change or a coupled host test,
-   name the host test, why it breaks, and the host-side change. This is what the reviewer reads
-   first.
+   the gate results, with `invoke downstream` stated per host. This is what the reviewer reads
+   first. **Append a `## Handover` section to the plan file only when `invoke downstream` reports
+   a regression or a host has something to change**, so that it outlives the session: each
+   regression classified as one of the three kinds above, and for an intended change or a coupled
+   host test, the host test, why it breaks, and the host-side change. Otherwise the plan file gets
+   nothing.
 
 ## Reviewing an implemented plan
 
-1. Read the plan and its `## Handover` first, then the diff against them. The plan is the contract;
+1. Read the plan and the handover first — the implementer's final message, plus the plan's
+   `## Handover` section where there is one — then the diff against them. The plan is the contract;
    the handover already answers "why is this different", so those are not findings.
 2. **Stay inside the diff.** Adjacent modules are out of scope — name a problem you notice there in
    one line and move on. Hunting in them manufactures findings without end.
