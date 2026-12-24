@@ -20,7 +20,7 @@
 | src/llmbroker/broker/llms.py              |      120 |        0 |    100% |           |
 | src/llmbroker/broker/merge.py             |       65 |        0 |    100% |           |
 | src/llmbroker/broker/model\_list\_file.py |       62 |        0 |    100% |           |
-| src/llmbroker/broker/pool.py              |      208 |        0 |    100% |           |
+| src/llmbroker/broker/pool.py              |      218 |        0 |    100% |           |
 | src/llmbroker/broker/pool\_view.py        |       25 |        0 |    100% |           |
 | src/llmbroker/broker/presets.py           |      112 |        2 |     98% |   210-211 |
 | src/llmbroker/broker/refresher.py         |      171 |        1 |     99% |       118 |
@@ -71,7 +71,7 @@
 | src/llmbroker/wire/protocol.py            |       10 |        0 |    100% |           |
 | src/llmbroker/wire/responses.py           |      140 |        3 |     98% |43, 53, 104 |
 | src/llmbroker/wire/usage.py               |       15 |        0 |    100% |           |
-| **TOTAL**                                 | **5232** |  **132** | **97%** |           |
+| **TOTAL**                                 | **5242** |  **132** | **97%** |           |
 
 
 ## Setup coverage badge
