@@ -1,0 +1,3 @@
+ERROR    asyncio:base_events.py:1890 Task exception was never retrieved
+future: <Task finished name='Task-1708' coro=<<async_generator_asend without __name__>()> exception=StopAsyncIteration()>
+StopAsyncIteration

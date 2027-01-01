@@ -1,0 +1,5 @@
+ERROR    asyncio:base_events.py:1890 Task was destroyed but it is pending!
+task: <Task cancelling name='Task-15344' coro=<AsyncCallSurface.ask() done, defined at /home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/llms.py:62> wait_for=<Future finished result=None> cb=[_Handover._settled(), gather.<locals>._done_callback() at /opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/asyncio/tasks.py:829]>
+ERROR    asyncio:base_events.py:1890 Task was destroyed but it is pending!
+task: <Task cancelling name='Task-15345' coro=<AsyncCallSurface.ask() done, defined at /home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/llms.py:62> wait_for=<Future finished result=None> cb=[_Handover._settled(), gather.<locals>._done_callback() at /opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/asyncio/tasks.py:829]>
+ERROR    llmbroker.broker:health.py:176 pool degraded, no failover left: 1 of 1 providers usable

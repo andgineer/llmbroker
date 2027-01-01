@@ -1,0 +1,4 @@
+WARNING  llmbroker.broker:pool.py:486 LLM a cooling for 1s
+WARNING  llmbroker.broker:pool.py:486 LLM a cooling for 2s
+WARNING  llmbroker.broker:pool.py:486 LLM a cooling for 4s
+WARNING  llmbroker.broker:pool.py:486 LLM a cooling for 8s

@@ -1,0 +1,15 @@
+ERROR    llmbroker.broker:catalog.py:387 pool degraded, no failover left: 1 of 1 providers usable
+ERROR    llmbroker.broker:router.py:743 llmbroker: store.record failed
+Traceback (most recent call last):
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/streaming.py", line 376, in stream_attempt
+    yield delta
+GeneratorExit
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/router.py", line 740, in _log_call
+    await self._store.record(call)
+  File "/home/runner/work/llmbroker/llmbroker/tests/test_rating_by_call.py", line 387, in record
+    raise OSError("the connection died after the commit")
+OSError: the connection died after the commit

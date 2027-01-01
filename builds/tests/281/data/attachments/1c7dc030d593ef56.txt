@@ -1,0 +1,2 @@
+WARNING  llmbroker.broker:refresher.py:165 sync start failed, continuing on the current config: offline in tests
+ERROR    llmbroker.broker:catalog.py:387 pool degraded, no failover left: 1 of 1 providers usable

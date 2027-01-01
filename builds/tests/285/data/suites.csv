@@ -1,0 +1,483 @@
+"DESCRIPTION","DURATION IN MS","NAME","PARENT SUITE","START TIME","STATUS","STOP TIME","SUB SUITE","SUITE","TEST CLASS","TEST METHOD"
+"A blank stored value is not ""already resolvable — preserve"": it is absent,
+so the env-resolvable key seeds over it.","1","test_seed_replaces_a_blank_existing_value","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"","4","test_ask_delegates_to_chat","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"A closed broker's ports are gone, and a clock ticked there would start a refresh
+nothing is left to cancel.","1","test_direct_on_a_closed_broker_raises","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"","1","test_a_re_resolution_reports_the_model_that_moved","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"Refused with or without tools: a model's parameters are wrong on every call.","0","test_a_reserved_key_in_tool_params_raises_naming_it[tools1-stream_options]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"llm1→429 falls over to llm2→OK; queryable stacks record both calls.","33","test_failover_routes_and_journals[all_sqlite]","tests","Thu Dec 24 20:12:33 GMT 2026","passed","Thu Dec 24 20:12:33 GMT 2026","","test_broker_integration","",""
+"","2","test_an_abnormal_stop_fails_over_and_the_row_names_it[sensitive]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","4","test_width_one_opens_no_new_candidate_until_another[1]","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"","0","test_none_name_included","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_alembic","",""
+"","209","test_a_comfortably_larger_budget_ignores_the_bound","tests","Thu Dec 24 20:12:36 GMT 2026","passed","Thu Dec 24 20:12:36 GMT 2026","","test_budget_ordering","",""
+"","1","test_a_declared_alias_resolves_with_its_lines_tool_params","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"The knob's leniency is the knob's alone.","9","test_an_explicit_sync_still_raises","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"`check_overlay` refuses this collision at provision, so it is unreachable
+through a broker — but the lookup itself must still mean the declared model.","0","test_direct_by_name_searches_the_declared_models_only","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"ensure_pool loads configs from registry and resolves API keys from secrets.","3118","test_provision_loads_registry_and_resolves_keys[scaled_aws_secrets]","tests","Thu Dec 24 20:12:25 GMT 2026","passed","Thu Dec 24 20:12:28 GMT 2026","","test_broker_integration","",""
+"","0","test_a_success_newer_than_every_miss_leaves_no_bound","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_budget_ordering","",""
+"The 429 row is durable — quality and the admin read derive from it. The
+cooldown it caused is not: it belonged to the process that met it (invariant 11).","30","test_the_journal_survives_a_restart_and_availability_does_not[all_sqlite]","tests","Thu Dec 24 20:12:33 GMT 2026","passed","Thu Dec 24 20:12:33 GMT 2026","","test_broker_integration","",""
+"","15","test_the_fetch_is_attempted_once_across_repeated_calls","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"","1","test_a_normal_stop_is_the_answer[length]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"A caller is built per request, so anything it reads at construction is read
+on every request. Counted over the ports, not asserted on one call.","9","test_making_a_caller_performs_no_port_io","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"","1","test_a_registry_object_with_an_explicit_preset_is_accepted","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"","3","test_an_abnormal_stop_fails_over_and_the_row_names_it[content_filter]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"A plain call keeps the model's own defaults.","0","test_tool_params_stay_out_of_a_request_without_tools[False-tools1]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","0","test_parse_usage_full","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","2","test_sync_broker_direct_without_a_key_raises_before_any_stream","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"","0","test_parse_usage_leaves_what_was_not_reported_unknown[usage4-None]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","1","test_a_fully_keyed_installation_reads_no_help_at_all","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"The 429 is journaled — it is what quality and the admin read is derived from —
+but no peer reads availability back off that row.","29","test_a_cooldown_one_broker_met_does_not_withdraw_the_model_on_its_peer[scaled]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"A store whose write ends in a cancellation never returned, so the lane's answer
+is over and unacknowledged, not unfinished.","4","test_a_cancelled_record_leaves_the_answer_readable_and_unrateable[None]","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"A delayed rating is persisted, so demotion is re-derived from the journal on the
+next rebuild — not merely held in the in-memory window.","64","test_broker_record_quality_survives_journal_rebuild","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","16","test_a_dropped_provider_with_no_key_here_goes_without_revocation_advice","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"","4","test_an_abnormal_stop_fails_over_and_the_row_names_it[error]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","4","test_continuation_waits_for_a_busy_untried_candidate_within_original_budget","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"Evidence the window already retired must not come back: a later, much smaller
+expiry records what it actually observed, not the stale larger number.","671","test_a_lapsed_window_retires_the_bound_it_recorded","tests","Thu Dec 24 20:12:37 GMT 2026","passed","Thu Dec 24 20:12:38 GMT 2026","","test_budget_ordering","",""
+"Journal reads never provision: a visibility call must survive an install whose
+registry is empty or stale — precisely the state a host UI most needs to render.","8","test_stats_on_empty_registry_returns_empty_mapping_without_provisioning","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"","12","test_broker_sync_then_provision_succeeds","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"ensure_pool loads configs from registry and resolves API keys from secrets.","22","test_provision_loads_registry_and_resolves_keys[all_postgres]","tests","Thu Dec 24 20:12:04 GMT 2026","passed","Thu Dec 24 20:12:04 GMT 2026","","test_broker_integration","",""
+"","0","test_parse_usage_drops_an_invalid_count_alone[None]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"`1e400` is valid JSON and decodes to `inf`; `int()` refuses it outright, so
+trusting it turned a good answer into a raw OverflowError for the caller.","0","test_parse_usage_drops_numbers_no_integer_column_can_hold","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","1","test_calls_without_queryable_store_raises","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","0","test_llmbroker_table_excluded","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_alembic","",""
+"","3","test_a_normal_stop_followed_by_a_chunk_without_a_reason_is_the_answer[null-reason]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","4","test_direct_streams_paid_model_by_alias","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"A chunk without a reason after the abnormal one must not erase it.","11","test_a_raced_stub_whose_reason_a_usage_only_chunk_follows_is_still_replaced","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","33","test_each_caller_writes_its_own_scope_on_its_rows","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"","0","test_build_chat_request_reserved_key_raises_naming_it[True-stream_options]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"The knob is guarded by its own flag, not by the provisioned flag, so a retry
+after an empty-registry failure does not go back to the network.","11","test_a_failed_provision_does_not_re_fetch","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"","1","test_parse_usage_keeps_the_largest_count_a_column_can_hold","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"A model list is not a path a host names, and the refusal comes before the write.","1","test_a_path_source_into_a_file_registry_is_refused","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"","5","test_an_abnormal_stop_before_any_delta_fails_over[sensitive]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","3","test_direct_calls_a_declaration_through_its_api","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"broker.sync() persists via a mutable registry; a rebuilt broker sees the entry.","17","test_catalog_mutation_persists[all_sqlite]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"optimize=False: record_quality still appends to the journal and does not raise.","17","test_broker_record_quality_with_optimizer_off_does_not_raise","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"``optimize=False`` withdraws quality learning, not the pool's own memory of
+what a call just paid for: this signal is the router's, like a cooldown.","215","test_the_bound_applies_with_no_optimizer_and_no_learner","tests","Thu Dec 24 20:12:38 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_budget_ordering","",""
+"","4","test_typed_initial_replacement_keeps_the_provisional_answer_for_another","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"The file is llmbroker's own output, so the whole of it is a sync's to replace,
+and the hint for the key it still needs rides through the write-back.","6","test_a_file_registry_is_regenerated_from_the_arriving_list","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"A plain call keeps the model's own defaults.","0","test_tool_params_stay_out_of_a_request_without_tools[True-tools1]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","11","test_repeated_file_syncs_converge","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"All LLMs rate-limited → NoLLMAvailableError and an under-provision log line.","25","test_all_offline_raises_and_alerts[scaled]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"","1","test_parse_usage_keeps_flat_and_nested_counts_under_the_providers_names","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","0","test_retry_after_seconds_http_date_in_past_floors_at_zero","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"A registry resync re-adds the same slot; live routing state must not reset,
+or a resync every 60s would erase everything the pool learned.","208","test_the_bound_survives_a_config_refresh","tests","Thu Dec 24 20:12:37 GMT 2026","passed","Thu Dec 24 20:12:37 GMT 2026","","test_budget_ordering","",""
+"The host boundary must be able to catch it: both inspection entry points
+provision lazily, so both surface the typed error rather than a bare one.","3","test_empty_registry_error_propagates_out_of_host_entry_points","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"","1","test_a_duplicate_catalog_alias_is_an_invalid_catalog","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"","1","test_retry_after_seconds_default_when_missing","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_chat","",""
+"","4","test_entering_the_sync_broker_over_an_empty_registry_raises_nothing","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"disable_llm/enable_llm write the disabled map even with optimize=False — only the
+provision-time warm start needs the learner, not the admin write path.","15","test_disable_enable_llm_without_optimizer_still_persists","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_disable","",""
+"LLMSnapshot exposes disabled/has_key/cooldown_until/demoted_operations directly —
+no LifecyclePhase/status enum, no precedence rule.","1","test_snapshot_carries_raw_facts_no_status_enum","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","209","test_a_budget_expiry_journals_the_budget_it_missed","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_budget_ordering","",""
+"","10","test_sync_none_over_a_registry_object_never_goes_to_the_network","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"","1","test_build_chat_request_reserved_key_raises_naming_it[False-stream_options]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","11","test_a_fetch_failure_keeps_the_existing_config_and_logs","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"","0","test_build_chat_request_reserved_key_raises_naming_it[True-messages]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"A host giving each user a key of their own must be able to show that user its
+own calls; the broker's own read stays the whole installation's view.","34","test_a_caller_reads_back_its_own_history","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"","3","test_sync_direct_calls_a_declaration_through_its_api","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"The 429 row is durable — quality and the admin read derive from it. The
+cooldown it caused is not: it belonged to the process that met it (invariant 11).","44","test_the_journal_survives_a_restart_and_availability_does_not[all_mongodb]","tests","Thu Dec 24 20:12:33 GMT 2026","passed","Thu Dec 24 20:12:33 GMT 2026","","test_broker_integration","",""
+"","1","test_a_declared_key_the_followed_list_does_not_carry_keeps_the_paid_catalogs_help","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"The map is replaced wholesale: a derivation that finds no miss leaves none.","0","test_a_rebuild_retires_a_bound_the_tail_no_longer_carries","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_budget_ordering","",""
+"The slot counter is what holds a provider to its cap, so it must be the pool's
+and not the caller's — one counter per user is not a cap.","16","test_parallel_one_holds_across_two_callers","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"","3","test_async_llm_metrics_no_queryable_store","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"","1","test_catalog_refresh_task_reads_prompt_file","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog_refresh","",""
+"Refused with or without tools: a model's parameters are wrong on every call.","1","test_a_reserved_key_in_tool_params_raises_naming_it[None-tools]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","3","test_a_direct_only_host_on_the_sync_broker_logs_no_pool_health","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"","2","test_unresolved_key_logs_info_not_warning","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"","17","test_stats_since_bounds_the_window","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","16","test_a_rebuild_seeds_and_applies_the_disabled_map","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"The accepted cost, in full: one wasted call per process, then the peer holds
+the same verdict it would have inherited.","38","test_the_peer_learns_it_on_its_own_first_failing_call[all_sqlite]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"","3","test_get_returns_async_llm_with_correct_config","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"","3","test_ensure_pool_populates_configs","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"","4","test_chat_missing_key_raises_no_llm_available","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"A scope with no own-prefixed secret falls back to the shared (unprefixed) ref.","10","test_scope_without_own_key_falls_back_to_shared_ref","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","0","test_parse_usage_drops_an_invalid_count_alone[12]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"The largest miss is picked before the expiry is weighed, so a lapsed big one
+left in the tail would displace a fresh small one and then expire — leaving no
+bound at all where there should be one.","1","test_a_stale_miss_does_not_hide_a_fresh_smaller_one","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_budget_ordering","",""
+"","1","test_parse_usage_non_dict","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"The catalog is a second network read; an installation that declares no alias
+must not pay for it.","15","test_a_sync_with_nothing_declared_never_reads_the_catalog","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"","0","test_build_chat_request_without_params_is_unchanged[params1]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","5","test_a_slow_earlier_journal_row_cannot_reorder_continuations","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"","3","test_a_live_handle_does_not_admit_models_added_after_initial_membership","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"The scope comes from the caller object, not from the key: a caller resolves
+the call it rates among its own rows.","30","test_a_delayed_rating_resolves_within_the_callers_scope","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"","5","test_result_record_quality_does_not_raise","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"The bound/limit contract is a promise of the public API, so it must not
+depend on the store backend upholding it — a host's own QueryableStoreProtocol
+implementation must never be handed a naive bound or a non-positive limit.","1","test_journal_read_contract_holds_for_a_third_party_store","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"sync() mirrors: adds new, updates existing, deletes entries absent from the preset.","18","test_sync_reconciles_registry_to_preset","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","0","test_parse_usage_drops_an_invalid_count_alone[inf]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","2","test_direct_refuses_pool_model","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"A provider-side failure is no more shared than a quota one: the rule is about
+where a finding lives, not about whose fault it was.","30","test_a_5xx_cooldown_does_not_cross_either[all_sqlite]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"","19","test_stats_aggregates_recorded_calls_per_model","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","7","test_broker_provision_without_sync_raises","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"A per-user deployment meets new scopes constantly. None of them may cost a
+round trip for a ref the last listing already said nobody holds.","49","test_first_time_callers_cost_the_secrets_store_nothing","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"All LLMs rate-limited → NoLLMAvailableError and an under-provision log line.","29","test_all_offline_raises_and_alerts[all_postgres]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"","0","test_parse_usage_leaves_what_was_not_reported_unknown[usage0-expected0]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","4","test_closing_a_waiting_continuation_leaves_no_owned_tasks","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"","19","test_stats_operation_filter_excludes_other_operations","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","1","test_apply_updates_existing_entries","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"apply() is the write half and mirrors what it is handed — deciding what may
+leave is the merge engine's job, not this one's.","1","test_apply_deletes_entries_absent_from_the_merged_model_list","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"A plain call keeps the model's own defaults.","0","test_tool_params_stay_out_of_a_request_without_tools[True-None]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","1","test_a_rebuild_reconciles_pool_membership","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"","2","test_a_normal_stop_is_the_answer[LENGTH]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"No quality reset on re-enable (user decision) — the window survives untouched.","39","test_disable_enable_llm_round_trip_preserves_quality_window","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_disable","",""
+"","3","test_a_stream_ending_normally_is_the_answer[tool_calls]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","0","test_build_chat_request_reserved_key_raises_naming_it[True-tools]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"Regression: the model recovered, but every caller offers the same tight budget,
+so it is never selected and never journals a success. Without the window that
+leaves the curated favourite deprioritized for as long as the miss sits in the
+tail — an automatic verdict with no way back.","271","test_a_model_never_picked_again_still_loses_its_bound_on_the_clock","tests","Thu Dec 24 20:12:38 GMT 2026","passed","Thu Dec 24 20:12:38 GMT 2026","","test_budget_ordering","",""
+"","7","test_an_answered_call_journals_no_budget","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_budget_ordering","",""
+"","0","test_apply_requires_mutable_registry","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"A model reached by name is declared in code, so an entry the installation put
+in its own registry stays exactly as it wrote it however the catalog moves.","16","test_a_sync_never_follows_an_alias_into_the_registry","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"","17","test_many_callers_share_one_http_client","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"","1","test_apply_adds_new_entries","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"","1","test_retry_after_seconds_http_date","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_chat","",""
+"","8","test_a_refused_attempt_journals_its_own_usage_and_the_result_only_the_winners[empty-complete]","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_abnormal_finish","",""
+"","1","test_build_chat_request_reserved_key_raises_naming_it[False-stream]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","2","test_a_normal_stop_is_the_answer[STOP]","tests","Thu Dec 24 20:11:42 GMT 2026","passed","Thu Dec 24 20:11:42 GMT 2026","","test_abnormal_finish","",""
+"A ``.db`` source with no explicit store= wires a sqlite.Store, not
+the file-registry ``store/`` sibling default.","8","test_sqlite_source_default_store_is_sqlite_store","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"ensure_pool loads configs from registry and resolves API keys from secrets.","24","test_provision_loads_registry_and_resolves_keys[scaled_vault_secrets]","tests","Thu Dec 24 20:12:33 GMT 2026","passed","Thu Dec 24 20:12:33 GMT 2026","","test_broker_integration","",""
+"broker.sync() persists via a mutable registry; a rebuilt broker sees the entry.","21","test_catalog_mutation_persists[scaled_vault_secrets]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"A refresh that changes nothing is indistinguishable from no refresh at all:
+a daily INFO line saying nothing is how a log stops being read.","11","test_a_no_op_run_says_so_at_debug_and_nowhere_else","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"The same hole one step further in: `1e400` is caught by `isfinite`, but a
+plain 30-digit integer is finite and still overflows the journal's column —
+the row is then lost on insert, silently, with the answer already returned.","0","test_parse_usage_drops_counts_past_a_64_bit_column","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","4","test_sync_broker_direct_stream","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"ensure_pool loads configs from registry and resolves API keys from secrets.","35","test_provision_loads_registry_and_resolves_keys[all_mongodb]","tests","Thu Dec 24 20:12:04 GMT 2026","passed","Thu Dec 24 20:12:04 GMT 2026","","test_broker_integration","",""
+"An arriving list with no entries is what the mirror would empty the registry
+with, so the guard is checked where it lives.","8","test_the_refusal_leaves_the_registry_untouched_and_carries_the_report","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"Its version is the caller's to track, so a catalog move says nothing about it.","1","test_a_stated_config_moves_under_nobody_and_reports_nothing","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"","0","test_parse_usage_extra_fields","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","17","test_each_caller_routes_on_its_own_key","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"","8","test_a_handle_nothing_answered_carries_no_usage_of_a_failed_attempt[empty]","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_abnormal_finish","",""
+"","3","test_an_abnormal_stop_fails_over_and_the_row_names_it[SAFETY]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"One failed write refuses one answer's rating: the answers beside it, taken from
+the same call, stay rateable, and the pool never hears about the store's fault.","8","test_each_retained_answer_carries_its_own_acknowledgement","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"The 429 is journaled — it is what quality and the admin read is derived from —
+but no peer reads availability back off that row.","163","test_a_cooldown_one_broker_met_does_not_withdraw_the_model_on_its_peer[all_sqlite]","tests","Thu Dec 24 20:12:01 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"","14","test_the_sync_wrapper_takes_the_same_knob","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"","3","test_direct_by_name_pins_the_version","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"","4","test_an_abnormal_stop_before_any_delta_fails_over[recitation]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"All LLMs rate-limited → NoLLMAvailableError and an under-provision log line.","157","test_all_offline_raises_and_alerts[scaled_aws_secrets]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"No replacement, no cooldown: the exposed lane's length cut is what the reader keeps.","10","test_a_raced_lane_cut_at_length_is_the_answer","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","0","test_message_from_response","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","4","test_a_stream_ending_normally_is_the_answer[STOP]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"The disabled map is the durable verdict and the pool flag is a view of it, so
+an entry that leaves the curated list and returns comes back still benched —
+only ``enable_llm`` lifts a verdict.","41","test_a_verdict_survives_the_entry_leaving_and_coming_back","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_disable","",""
+"A keyless entry is a normal documented state.","16","test_a_pending_key_alone_is_not_a_warning","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"","0","test_parse_usage_drops_an_invalid_count_alone[1.5]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"The default store for a TOML registry is FileStore, whose day-file journal is
+a separate read path from the SQL backends the other stats tests cover.","9","test_stats_on_the_default_file_store","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","1","test_parse_usage_drops_a_name_no_store_can_hold[nul\x00]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"A stated config needs no catalog, so it resolves whatever the read did; the
+aliases carry the reason there was nothing to resolve against.","0","test_a_catalog_that_cannot_be_read_at_all_leaves_only_the_aliases_unresolved","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"","2","test_an_abnormal_stop_fails_over_and_the_row_names_it[OTHER]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","5","test_a_call_without_response_format_posts_no_such_key","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"The rebuild is debounced and a spent budget does not force one, so the bound
+has to reach the pool from the attempt itself.","211","test_the_bound_applies_without_waiting_for_a_rebuild","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_budget_ordering","",""
+"","0","test_retry_after_seconds_from_header","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_chat","",""
+"Entering provisions nothing: the first routed call is what finds the registry
+empty, and `ensure_pool()` still finds it eagerly for a host that wants to fail fast.","3","test_entering_a_broker_over_an_empty_registry_raises_nothing","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"","1","test_parse_usage_leaves_what_was_not_reported_unknown[None-None]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"The catalog just read no longer names that provider, so it has nothing to say
+about where its key comes from — the entry still answering keeps what resolved it,
+and every other handle takes the help the read just made carries.","1","test_a_kept_alias_keeps_its_key_help_while_the_rest_follows_the_catalog","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"A registry with no `.path` (e.g. a bare DB registry object, not a source
+string) falls back to `./store` under the CWD — not an error, just an
+unopinionated default.","10","test_default_store_falls_back_to_cwd_store_for_bare_db_registry","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","2","test_a_normal_stop_is_the_answer[model_context_window_exceeded]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"A provider-side failure is no more shared than a quota one: the rule is about
+where a finding lives, not about whose fault it was.","40","test_a_5xx_cooldown_does_not_cross_either[all_mongodb]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"","3","test_a_stream_ending_normally_is_the_answer[function_call]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","1","test_a_registry_object_must_state_what_it_follows","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"","0","test_parse_usage_drops_a_name_no_store_can_hold[line\nbreak]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","1","test_a_bare_broker_follows_the_curated_preset","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"","1","test_tool_params_land_with_tools","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","2","test_direct_missing_key_raises","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"A 401 withdraws the ref in the ring that paid. A peer whose own key still
+works must not lose the model over a row it did not write.","35","test_a_dead_key_one_broker_met_leaves_its_peer_routing[scaled]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"","8","test_an_empty_scope_is_refused","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"","8","test_an_unusable_source_string_names_the_one_accepted_form","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"The pre-alias call shape. Routing it through the name keyspace first would
+only spend an error to arrive at the same PoolModelError.","1","test_direct_positional_pool_name_says_pool_straight_away","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"","6","test_continuation_absorbs_a_provider_failure_while_a_candidate_can_answer","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"A provider-side failure is no more shared than a quota one: the rule is about
+where a finding lives, not about whose fault it was.","31","test_a_5xx_cooldown_does_not_cross_either[all_postgres]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"Without it the same broker cannot serve a call: provisioning an empty registry
+raises.","19","test_the_knob_populates_a_fresh_registry_before_provisioning","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"The kept entry is one handle's, not the whole resolution's: everything beside it
+follows the catalog just read, so a handle that never resolved resolves here.","1","test_keeping_a_dropped_alias_does_not_also_keep_a_typo_the_catalog_has_fixed","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"Refused with or without tools: a model's parameters are wrong on every call.","0","test_a_reserved_key_in_tool_params_raises_naming_it[None-stream_options]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","0","test_parse_usage_missing","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","10","test_sync_refuses_model_identity_change","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"The public keywords must reach the store unchanged — a filter dropped in the
+pass-through would silently widen the result instead of failing.","1","test_calls_forwards_the_id_filters_to_the_store","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"`wait=0` bounds queueing only, so the attempt is not on a budget the model
+could miss — the bound is meaningless there.","209","test_wait_zero_ignores_the_bound","tests","Thu Dec 24 20:12:36 GMT 2026","passed","Thu Dec 24 20:12:36 GMT 2026","","test_budget_ordering","",""
+"Calling sync() twice with the same preset is a no-op the second time.","15","test_sync_is_idempotent_no_extra_warnings","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"All LLMs rate-limited → NoLLMAvailableError and an under-provision log line.","33","test_all_offline_raises_and_alerts[scaled_vault_secrets]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"The catalog moving out from under a running process says nothing about where a
+resolved alias points, so it keeps answering from the entry it is already on.","1","test_a_re_resolution_never_drops_an_alias_that_was_resolving","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"The 429 is journaled — it is what quality and the admin read is derived from —
+but no peer reads availability back off that row.","47","test_a_cooldown_one_broker_met_does_not_withdraw_the_model_on_its_peer[all_postgres]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"","210","test_a_success_clears_the_bound","tests","Thu Dec 24 20:12:36 GMT 2026","passed","Thu Dec 24 20:12:36 GMT 2026","","test_budget_ordering","",""
+"A 401 withdraws the ref in the ring that paid. A peer whose own key still
+works must not lose the model over a row it did not write.","47","test_a_dead_key_one_broker_met_leaves_its_peer_routing[all_sqlite]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"","4","test_an_unexpected_reserve_fault_survives_deadline_expiry","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"A generic HTTP error cools the slot and fails over instead of raising immediately;
+with wait=0 and no other LLM to fail over to, that surfaces as NoLLMAvailableError.","4","test_chat_500_wait0_raises_no_llm_available","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"","7","test_a_refused_attempt_journals_its_own_usage_and_the_result_only_the_winners[abnormal-complete]","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_abnormal_finish","",""
+"","1","test_the_followed_list_outranks_the_paid_catalog_for_a_declared_models_key","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"A model that has since answered has left the state those misses describe.","1","test_a_success_retires_every_miss_older_than_it","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_budget_ordering","",""
+"","3","test_a_stream_ending_normally_is_the_answer[LENGTH]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"All LLMs rate-limited → NoLLMAvailableError and an under-provision log line.","34","test_all_offline_raises_and_alerts[all_sqlite]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"","1","test_the_sync_wrapper_refuses_the_same_way","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"A plain call keeps the model's own defaults.","0","test_tool_params_stay_out_of_a_request_without_tools[False-None]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"Two callers over one broker see the same models — the registry has no
+per-scope partitioning: it is always global.","9","test_registry_is_global_regardless_of_scope","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"A removal asks nothing of an admin on its own. A degraded pool is what wants
+attention, and the catalog owns that alarm.","15","test_a_removal_logs_one_info_and_no_warning","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"It can arrive without a model change at all, and it is the one thing the user
+has to act on.","1","test_a_re_spelled_key_ref_is_its_own_fact","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"`wait=None` has nothing to compare the bound against — and is willing to wait,
+which is exactly what a slow model needs.","209","test_a_caller_without_a_budget_ignores_the_bound","tests","Thu Dec 24 20:12:36 GMT 2026","passed","Thu Dec 24 20:12:36 GMT 2026","","test_budget_ordering","",""
+"The disabled verdict lives in the store disabled-map, not the registry —
+a sync that re-mirrors the preset never touches it.","16","test_manual_latch_survives_sync_reseed","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"","9","test_a_fetch_failure_raises_from_the_explicit_call","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"","16","test_a_caller_without_a_key_of_its_own_pays_with_the_shared_one","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"","1","test_build_chat_request_with_tools","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","4","test_a_stream_ending_normally_is_the_answer[length]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"The accepted cost, in full: one wasted call per process, then the peer holds
+the same verdict it would have inherited.","33","test_the_peer_learns_it_on_its_own_first_failing_call[all_postgres]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"A 401 withdraws the ref in the ring that paid. A peer whose own key still
+works must not lose the model over a row it did not write.","38","test_a_dead_key_one_broker_met_leaves_its_peer_routing[all_postgres]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"","0","test_close_before_start_opens_no_provider_and_writes_no_row","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"","2","test_stats_rejects_naive_since","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"A handle with nothing to keep is not what that rule protects: it stays unresolved
+rather than failing the whole re-resolution.","1","test_a_re_resolution_keeps_reporting_a_handle_that_never_resolved","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"A path is not a sync source any more, and the refusal comes before the write,
+so the target keeps whatever it already had.","2","test_sync_takes_a_curated_preset_name_and_nothing_else","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","2","test_a_normal_stop_is_the_answer[None]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","1","test_no_followed_list_leaves_a_registry_without_metadata_with_no_help","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"A budget already spent when the slot was taken never reached the provider —
+recording that as slowness would blame the model for the caller's clock.","7","test_an_expiry_before_the_attempt_does_not_slander_the_model","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_budget_ordering","",""
+"","2","test_ensure_pool_idempotent","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"The broker holds the real backend, so the protocol question has an honest
+answer: an in-memory store cannot serve calls() however much learning is on.","2","test_learning_does_not_make_a_non_queryable_store_look_queryable","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"All LLMs rate-limited → NoLLMAvailableError and an under-provision log line.","11","test_all_offline_raises_and_alerts[minimal]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"Refused with or without tools: a model's parameters are wrong on every call.","0","test_a_reserved_key_in_tool_params_raises_naming_it[tools1-model]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","7","test_sync_broker_ask_and_chat_carry_response_format_to_the_provider","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","5","test_a_normal_stop_is_the_answer[stop]","tests","Thu Dec 24 20:11:42 GMT 2026","passed","Thu Dec 24 20:11:42 GMT 2026","","test_abnormal_finish","",""
+"The bound is relative, so it can reorder a pool but never overturn one: flag
+everyone and the term cancels out.","430","test_when_nobody_can_meet_the_budget_curated_order_stands","tests","Thu Dec 24 20:12:36 GMT 2026","passed","Thu Dec 24 20:12:37 GMT 2026","","test_budget_ordering","",""
+"One misspelled alias is one handle's failure: everything else declared beside it
+resolves, and the message the call naming it raises is carried on the handle.","1","test_a_declaration_the_catalog_does_not_carry_leaves_the_others_resolved","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"","5","test_close_cancels_an_active_continuation_and_settles_its_lane","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"llm1→429 falls over to llm2→OK; queryable stacks record both calls.","26","test_failover_routes_and_journals[scaled]","tests","Thu Dec 24 20:12:33 GMT 2026","passed","Thu Dec 24 20:12:33 GMT 2026","","test_broker_integration","",""
+"The accepted cost, in full: one wasted call per process, then the peer holds
+the same verdict it would have inherited.","48","test_the_peer_learns_it_on_its_own_first_failing_call[all_mongodb]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"","1","test_a_ref_the_registry_gives_no_help_for_falls_to_the_followed_list","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"","1","test_non_llmbroker_table_included","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_alembic","",""
+"The observed failure: the preferred lane streams a few tokens and stops. The
+reader is handed the reserve's complete answer, not the stub.","15","test_a_raced_stub_is_replaced_by_the_other_lanes_whole_answer[content_filter]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"A caller object is free to build per request; what must not be rebuilt per
+request is the ring behind it, or every request would re-read the key.","18","test_the_same_scope_keeps_the_same_keys","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"The tail is shared, so a bound another process journalled reaches this pool
+through the same rebuild that carries cooldowns.","1","test_a_rebuild_applies_the_bound_a_peer_recorded","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_budget_ordering","",""
+"broker.sync() persists via a mutable registry; a rebuilt broker sees the entry.","31","test_catalog_mutation_persists[all_mongodb]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"","15","test_broker_sync_seeds_disabled_map","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"","15","test_a_clean_change_logs_exactly_one_info","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"","2","test_direct_cross_keyspace_miss_names_the_other_keyspace","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"llm1→429 falls over to llm2→OK; queryable stacks record both calls.","172","test_failover_routes_and_journals[scaled_aws_secrets]","tests","Thu Dec 24 20:12:33 GMT 2026","passed","Thu Dec 24 20:12:33 GMT 2026","","test_broker_integration","",""
+"","4","test_chat_429_wait0_raises_no_llm_available","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"broker.sync() persists via a mutable registry; a rebuilt broker sees the entry.","142","test_catalog_mutation_persists[scaled_aws_secrets]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"","0","test_llmbroker_registry_excluded","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_alembic","",""
+"All LLMs rate-limited → NoLLMAvailableError and an under-provision log line.","44","test_all_offline_raises_and_alerts[all_mongodb]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"The delayed entry point appends its own rating row; the call row is untouched
+and comes back carrying the score.","20","test_broker_record_quality_folds_onto_the_call_it_names","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","6","test_async_broker_ask_and_chat_carry_response_format_to_the_provider","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"The 429 row is durable — quality and the admin read derive from it. The
+cooldown it caused is not: it belonged to the process that met it (invariant 11).","21","test_the_journal_survives_a_restart_and_availability_does_not[scaled]","tests","Thu Dec 24 20:12:33 GMT 2026","passed","Thu Dec 24 20:12:33 GMT 2026","","test_broker_integration","",""
+"","269","test_the_window_lapses","tests","Thu Dec 24 20:12:37 GMT 2026","passed","Thu Dec 24 20:12:37 GMT 2026","","test_budget_ordering","",""
+"A 401 withdraws the ref in the ring that paid. A peer whose own key still
+works must not lose the model over a row it did not write.","54","test_a_dead_key_one_broker_met_leaves_its_peer_routing[all_mongodb]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"Text already reached the caller of an unraced stream, so no other model may
+continue it: the stub is reported as a dead stream, never as a finished answer.","3","test_an_abnormal_stop_after_deltas_ends_an_ordinary_stream_without_splicing","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","3","test_an_abnormal_stop_fails_over_and_the_row_names_it[recitation]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"The score rides on the call row, so rating an answer cannot double it in the
+host's denominator.","18","test_stats_counts_a_rated_call_once","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","0","test_the_bound_is_the_largest_budget_missed","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_budget_ordering","",""
+"","0","test_parse_usage_leaves_what_was_not_reported_unknown[usage3-None]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"A provider-side failure is no more shared than a quota one: the rule is about
+where a finding lives, not about whose fault it was.","26","test_a_5xx_cooldown_does_not_cross_either[scaled]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"Refused with or without tools: a model's parameters are wrong on every call.","0","test_a_reserved_key_in_tool_params_raises_naming_it[tools1-stream]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","0","test_parse_usage_drops_an_invalid_count_alone[True]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"The 429 row is durable — quality and the admin read derive from it. The
+cooldown it caused is not: it belonged to the process that met it (invariant 11).","27","test_the_journal_survives_a_restart_and_availability_does_not[all_postgres]","tests","Thu Dec 24 20:12:33 GMT 2026","passed","Thu Dec 24 20:12:33 GMT 2026","","test_broker_integration","",""
+"","1","test_seed_does_not_copy_a_blank_bootstrap_value","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"A store whose write ends in a cancellation never returned, so the lane's answer
+is over and unacknowledged, not unfinished.","3","test_a_cancelled_record_leaves_the_answer_readable_and_unrateable[2]","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"ensure_pool loads configs from registry and resolves API keys from secrets.","21","test_provision_loads_registry_and_resolves_keys[all_sqlite]","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:04 GMT 2026","","test_broker_integration","",""
+"The catalog is a network read; a declaration with nothing to follow must not
+pay for it.","0","test_the_catalog_is_only_read_when_something_follows_an_alias","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"","2","test_the_registry_holds_pool_members_only","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"","5","test_width_one_opens_no_new_candidate_until_another[None]","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"The installation is still llmbroker's — the string only moved its storage.","1","test_a_connection_string_follows_the_curated_preset","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"","4","test_a_stream_ending_normally_is_the_answer[model_context_window_exceeded]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","2","test_direct_requires_exactly_one_keyspace","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"llm1→429 falls over to llm2→OK; queryable stacks record both calls.","44","test_failover_routes_and_journals[all_mongodb]","tests","Thu Dec 24 20:12:33 GMT 2026","passed","Thu Dec 24 20:12:33 GMT 2026","","test_broker_integration","",""
+"","2","test_snapshot_returns_entry_per_llm","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"Rule 1: nothing a host declares in code ever joins the routed pool — the pool
+is exactly what the registry holds.","5","test_the_pool_is_the_curated_model_list_and_takes_no_declared_model","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"","5","test_an_abnormal_stop_before_any_delta_fails_over[content_filter]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","2","test_a_normal_stop_is_the_answer[tool_calls]","tests","Thu Dec 24 20:11:42 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"Registry in a TOML file, secrets in a DB: the file branch must pick up a new
+key from the environment, exactly as the registry branch does.","13","test_the_file_branch_seeds_keys_into_a_mutable_secrets_backend","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"Every row of the view is a call now, score or not — the bound must not start
+depending on whether the host happened to rate the attempt.","1","test_a_rated_row_is_still_weighed_for_its_missed_budget","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_budget_ordering","",""
+"","0","test_tool_params_may_set_tool_choice_and_the_caller_still_wins","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","0","test_parse_usage_drops_an_invalid_count_alone[9223372036854775808]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","10","test_a_refused_attempt_journals_its_own_usage_and_the_result_only_the_winners[abnormal-streamed]","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_abnormal_finish","",""
+"","11","test_a_refused_attempt_journals_its_own_usage_and_the_result_only_the_winners[empty-streamed]","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_abnormal_finish","",""
+"","4","test_lifecycle_and_repeatable_exhaustion","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"llm1→429 falls over to llm2→OK; queryable stacks record both calls.","33","test_failover_routes_and_journals[scaled_vault_secrets]","tests","Thu Dec 24 20:12:33 GMT 2026","passed","Thu Dec 24 20:12:33 GMT 2026","","test_broker_integration","",""
+"llm1→429 falls over to llm2→OK; queryable stacks record both calls.","31","test_failover_routes_and_journals[all_postgres]","tests","Thu Dec 24 20:12:33 GMT 2026","passed","Thu Dec 24 20:12:33 GMT 2026","","test_broker_integration","",""
+"","0","test_build_chat_request_without_params_is_unchanged[None]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"The key is reported, never weighed: the entry the arriving list dropped is
+removed and its now-unused ref is named for a human to decide on.","20","test_a_dropped_provider_goes_though_its_key_is_here","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"The whole point: caller one pays for discovering the hang, caller two does not.","209","test_the_next_caller_does_not_walk_into_the_same_hang","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:36 GMT 2026","","test_budget_ordering","",""
+"The disabled map warm-starts at provision via the journal-rebuild path.","13","test_persisted_manual_latch_applied_at_provision","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_disable","",""
+"","1","test_parse_usage_drops_an_invalid_count_alone[bad6]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","0","test_empty_name_included","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_alembic","",""
+"","9","test_chat_happy_path","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"","5","test_chat_429_increments_fail_count","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"scope=None (default) is equivalent to single-tenant behavior.","10","test_scope_none_reproduces_single_tenant_behavior","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"The observed failure: the preferred lane streams a few tokens and stops. The
+reader is handed the reserve's complete answer, not the stub.","11","test_a_raced_stub_is_replaced_by_the_other_lanes_whole_answer[OTHER]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","18","test_a_dead_key_drops_one_callers_resolution_only","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"","0","test_build_chat_request_basic","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"ensure_pool loads configs from registry and resolves API keys from secrets.","13","test_provision_loads_registry_and_resolves_keys[scaled]","tests","Thu Dec 24 20:12:04 GMT 2026","passed","Thu Dec 24 20:12:04 GMT 2026","","test_broker_integration","",""
+"","0","test_build_chat_request_params_land_in_body_verbatim","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"The wording turns on whether the catalog could be read, never on whether the
+failure carried a message: one with an empty `str()` is not a missing alias.","0","test_an_unreadable_catalog_with_nothing_to_say_still_says_it_was_unreadable","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"","1","test_caller_params_override_tool_params_key_by_key","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"Hosts written against the untyped raise keep working — the property that
+makes the typed exception an additive change.","1","test_empty_registry_error_is_still_a_runtime_error","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"","13","test_broker_sync_mirrors_preset_into_sqlite_registry","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"llm1→429 falls over to llm2→OK; queryable stacks record both calls.","11","test_failover_routes_and_journals[minimal]","tests","Thu Dec 24 20:12:33 GMT 2026","passed","Thu Dec 24 20:12:33 GMT 2026","","test_broker_integration","",""
+"The handle names the replacement once it won, so both refuse or both accept; the
+withdrawn answer, completed later, answers for its own record.","5","test_a_replacement_and_its_handle_share_the_winning_acknowledgement[a]","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"","3","test_get_missing_raises_key_error","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"","1","test_rebuild_populates_pool_from_registry","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"","1","test_parse_usage_drops_an_invalid_count_alone[-1]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"Refused with or without tools: a model's parameters are wrong on every call.","1","test_a_reserved_key_in_tool_params_raises_naming_it[None-messages]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","5","test_snapshot_names","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"","13","test_sync_populates_a_fresh_db_registry","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"A line that stops needing them stops sending them: the config is replaced whole.","1","test_a_re_resolution_replaces_tool_params_with_the_lines_current_ones","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"ensure_pool loads configs from registry and resolves API keys from secrets.","3","test_provision_loads_registry_and_resolves_keys[minimal]","tests","Thu Dec 24 20:12:04 GMT 2026","passed","Thu Dec 24 20:12:04 GMT 2026","","test_broker_integration","",""
+"","16","test_the_broker_verbs_are_the_unscoped_caller","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"Refused with or without tools: a model's parameters are wrong on every call.","0","test_a_reserved_key_in_tool_params_raises_naming_it[None-model]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","1","test_a_registry_without_key_metadata_reports_the_followed_lists_help","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"","1","test_catalog_refresh_prompt_file_exists","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog_refresh","",""
+"","9","test_a_completion_during_refill_keeps_the_untried_candidate_free","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"","0","test_build_chat_request_reserved_key_raises_naming_it[False-model]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"A host steps up to a paid model on a budget miss, so one model's stub must not
+mask the timeout the call actually ended on.","507","test_an_abnormal_stop_then_a_budget_miss_reports_the_timeout[ask]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"Refused with or without tools: a model's parameters are wrong on every call.","0","test_a_reserved_key_in_tool_params_raises_naming_it[tools1-messages]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","16","test_a_same_ref_replacement","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"","4","test_a_normal_stop_followed_by_a_chunk_without_a_reason_is_the_answer[usage-only]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","4","test_a_stream_ending_normally_is_the_answer[None]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"broker.sync() persists via a mutable registry; a rebuilt broker sees the entry.","13","test_catalog_mutation_persists[scaled]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"Enough zero scores through the delayed entry point demote the bucket straight
+away, with no rebuild — a delayed rating drives learning exactly as a live one.","63","test_broker_record_quality_drives_demotion","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","0","test_llmbroker_prefix_any_name_excluded","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_alembic","",""
+"","14","test_the_knob_runs_for_a_caller_that_never_enters_the_context_manager","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"","4","test_sync_broker_direct_ask","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"","0","test_retry_after_seconds_default_on_bad_value","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_chat","",""
+"","0","test_parse_usage_leaves_what_was_not_reported_unknown[usage1-expected1]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","1","test_build_chat_request_reserved_key_raises_naming_it[False-tools]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"Its registry pools only providers it holds no key for — an outage for a host that
+routes, and nothing at all for one that never provisions the pool.","3","test_a_direct_only_host_logs_no_pool_health","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"Invariant 6 holds for a caller's read exactly as for the broker's.","10","test_a_callers_journal_read_never_provisions_the_pool","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"","0","test_build_chat_request_tool_choice_is_not_reserved","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","0","test_build_chat_request_reserved_key_raises_naming_it[True-stream]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","0","test_build_chat_request_reserved_key_raises_naming_it[True-model]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"","4","test_an_abnormal_stop_before_any_delta_fails_over[SAFETY]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"A drop is a reset, unlike a refresh: a model withdrawn for a dead key and
+revived by a fresh secret must not inherit what the old key's calls proved.","1","test_a_dropped_slot_does_not_carry_its_bound_into_a_re_add","tests","Thu Dec 24 20:12:37 GMT 2026","passed","Thu Dec 24 20:12:37 GMT 2026","","test_budget_ordering","",""
+"The result carries the identity a host must persist to rate the call later —
+and its call_id is the id of the call journal row.","16","test_result_exposes_rating_identity","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"Two callers over one broker resolve different values for the same api_key_ref,
+via the scope-prefixed ref (own key), falling back to the shared ref.","12","test_two_scopes_have_isolated_secrets","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","1","test_a_declared_alias_resolves_from_the_catalog","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_aliases","",""
+"One rule for both paths: a model's tool parameters go with every request to it
+that carries tools, and a routed caller's own `response_format` still goes on top.","13","test_a_stored_entrys_tool_params_ride_a_routed_chat_with_tools_only","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"IncompleteRead is an HTTPException, not an OSError — unwrapped it escaped the
+knob's own except and killed process start, the one thing the knob prevents.","11","test_a_truncated_response_does_not_stop_the_broker_from_starting","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
+"","15","test_the_report_names_the_preset_it_came_from","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_upstream","",""
+"","2","test_direct_unknown_model_raises","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker_direct","",""
+"","2","test_negative_wait_opens_no_initial_provider","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"","5","test_an_abnormal_stop_before_any_delta_fails_over[OTHER]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","8","test_retained_answers_then_untried_candidate_follow_completion_order","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"A read-only registry object has no file to rewrite and no mirror to call.","4","test_sync_into_a_registry_that_can_neither_be_written_nor_named_raises","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"A zero-config broker with no explicit store= keeps its journal in a
+`store/` dir inside its own home.","3","test_default_store_is_file_store_inside_the_home_directory","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"Refused with or without tools: a model's parameters are wrong on every call.","0","test_a_reserved_key_in_tool_params_raises_naming_it[tools1-tools]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"A host steps up to a paid model on a budget miss, so one model's stub must not
+mask the timeout the call actually ended on.","508","test_an_abnormal_stop_then_a_budget_miss_reports_the_timeout[stream]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_abnormal_finish","",""
+"","2","test_a_normal_stop_is_the_answer[function_call]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","2","test_async_llm_state_available","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_broker","",""
+"broker.sync() persists via a mutable registry; a rebuilt broker sees the entry.","19","test_catalog_mutation_persists[all_postgres]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"Refused with or without tools: a model's parameters are wrong on every call.","1","test_a_reserved_key_in_tool_params_raises_naming_it[None-stream]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"The shared value is one credential: a caller that met a 401 on it says nothing
+about a caller holding a key of its own, and everything about its neighbours.","18","test_a_dead_shared_key_withdraws_the_model_from_every_shared_caller","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_callers","",""
+"No valid count is no usage: the call and every store say the same `None`.","1","test_parse_usage_keeps_a_good_answer_when_only_the_counts_are_junk","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"A direct caller may set its own token cap and has no other model to ask.","1","test_a_direct_client_returns_a_cut_answer","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_abnormal_finish","",""
+"broker.sync() persists via a mutable registry; a rebuilt broker sees the entry.","2","test_catalog_mutation_persists[minimal]","tests","Thu Dec 24 20:12:34 GMT 2026","passed","Thu Dec 24 20:12:34 GMT 2026","","test_broker_integration","",""
+"","4","test_an_abnormal_stop_before_any_delta_fails_over[error]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"The accepted cost, in full: one wasted call per process, then the peer holds
+the same verdict it would have inherited.","32","test_the_peer_learns_it_on_its_own_first_failing_call[scaled]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"","0","test_build_chat_request_stream_flag","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"The 429 is journaled — it is what quality and the admin read is derived from —
+but no peer reads availability back off that row.","74","test_a_cooldown_one_broker_met_does_not_withdraw_the_model_on_its_peer[all_mongodb]","tests","Thu Dec 24 20:12:02 GMT 2026","passed","Thu Dec 24 20:12:02 GMT 2026","","test_availability_is_local","",""
+"","5","test_a_stream_ending_normally_is_the_answer[stop]","tests","Thu Dec 24 20:11:43 GMT 2026","passed","Thu Dec 24 20:11:43 GMT 2026","","test_abnormal_finish","",""
+"","1","test_a_registrys_own_help_wins_and_the_followed_list_is_not_read","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"","1","test_provisioning_raises_on_empty_registry","tests","Thu Dec 24 20:12:39 GMT 2026","passed","Thu Dec 24 20:12:39 GMT 2026","","test_catalog","",""
+"A host's own rating applies before any rebuild, whichever entry point it
+arrives through — the live result handle included.","7","test_result_record_quality_updates_the_window_instantly","tests","Thu Dec 24 20:12:03 GMT 2026","passed","Thu Dec 24 20:12:03 GMT 2026","","test_broker","",""
+"","0","test_build_chat_request_reserved_key_raises_naming_it[False-messages]","tests","Thu Dec 24 20:12:40 GMT 2026","passed","Thu Dec 24 20:12:40 GMT 2026","","test_chat","",""
+"The handle names the replacement once it won, so both refuse or both accept; the
+withdrawn answer, completed later, answers for its own record.","5","test_a_replacement_and_its_handle_share_the_winning_acknowledgement[b]","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_answer_recovery","",""
+"","9","test_a_handle_nothing_answered_carries_no_usage_of_a_failed_attempt[abnormal]","tests","Thu Dec 24 20:11:44 GMT 2026","passed","Thu Dec 24 20:11:44 GMT 2026","","test_abnormal_finish","",""
+"","11","test_a_refusal_stashes_the_report_and_continues","tests","Thu Dec 24 20:12:35 GMT 2026","passed","Thu Dec 24 20:12:35 GMT 2026","","test_broker_sync_knob","",""
