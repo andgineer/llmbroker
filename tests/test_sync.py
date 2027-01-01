@@ -188,6 +188,7 @@ def test_broker_context_manager_closes_cleanly(tmp_path):
     with broker:
         _ = broker.count()
     assert not broker._finalizer.alive
+    broker._thread.join(timeout=5.0)
     assert not broker._thread.is_alive()
 
 

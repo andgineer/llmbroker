@@ -1171,14 +1171,28 @@ must first stop a second task before the stream itself.
 in-process, against about 150 µs the async stream spends on the same delta and the
 milliseconds a provider takes between deltas.
 
+### a-synchronous-close-never-waits
+
+Closing a synchronous broker answers every waiting caller, starts the teardown in the
+background and returns.
+
+**Blocks:** a close that waits until streams are settled and journaled; a time limit on
+such a wait; recognising the threads and moments in which a close must not wait.
+**Why:** the wait protects only the rows of answers the close itself interrupts, since a
+returned answer is already journaled. Against that it can hang for good, in a signal
+handler, in a finalizer, or on a store that waits for the closing thread, and the list of
+such places has no end. A limit would only choose how long the host stands still.
+**Accepted cost:** a process that exits right after the close may lack those rows, and
+open connections end with the process rather than in order. An asynchronous close still
+waits: its caller can cancel it, and it blocks no thread.
+
 ### a-sync-stream-keeps-its-broker
 
 A synchronous stream, and a caller `for_scope` returns, hold the broker they came
 from, so the collector never reaches a broker that one of them can still use. Closing
-the broker — its `with` block or `close()` — is the orderly shutdown that settles and
-journals the streams it owns. A broker that is simply dropped is cleaned up as a
-backstop that never blocks and promises no row for an answer still in flight, and
-interpreter exit runs no teardown.
+the broker — its `with` block or `close()` — ends the streams it owns. A broker that
+is simply dropped is cleaned up as a backstop that never blocks and promises no row
+for an answer still in flight, and interpreter exit runs no teardown.
 
 **Blocks:** a stream that holds only the broker's loop and raises the closed-broker
 error once the broker is collected under it; a collector that waits for the

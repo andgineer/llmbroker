@@ -83,21 +83,22 @@ def test_uncapped_model_actually_overlaps_across_threads(tmp_path):
         broker.close()
 
 
-def test_close_joins_the_loop_thread(tmp_path):
+def test_close_ends_the_loop_thread(tmp_path):
     broker = _broker(tmp_path, parallel=None)
     with patch(_PATCH, new=_OverlapWatch()):
         broker.ask("hi")
     thread = broker._thread
     broker.close()
-    assert not thread.is_alive()
     broker.close()  # idempotent
+    thread.join(timeout=5.0)
+    assert not thread.is_alive()
 
 
 def test_close_is_prompt(tmp_path):
-    """`close()` joins within its own 5s timeout — a hung join is a real regression."""
+    """`close()` waits for nothing."""
     broker = _broker(tmp_path, parallel=None)
     with patch(_PATCH, new=_OverlapWatch()):
         broker.ask("hi")
     started = time.monotonic()
     broker.close()
-    assert time.monotonic() - started < 5.0
+    assert time.monotonic() - started < 1.0

@@ -9,9 +9,8 @@ import threading
 import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Coroutine, Mapping, Sequence
-from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
+from concurrent.futures import CancelledError
 from contextlib import suppress
-from contextvars import ContextVar, copy_context
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -50,36 +49,24 @@ class _BrokerClosedError(RuntimeError):
 
 
 class _Gate:
-    """Whether the loop still takes calls, and those it owes an answer."""
+    """Whether the loop still takes calls, and the callers waiting on it."""
 
     def __init__(self) -> None:
         self.shut = False
-        self.stops_itself = False  # a teardown nobody waits for is under way
         self.thread_id: int | None = None
         self.pid = os.getpid()
         self.waiting: set[_Handover] = set()
+
+    def close(self) -> None:
+        """Refuse every later call and let go of every caller now waiting."""
+        self.shut = True
+        for call in list(self.waiting):
+            call.release()
 
     def lost(self) -> bool:
         """Whether the loop's thread will never run again: interpreter exit froze it, or
         this process is a fork, which has no such thread."""
         return sys.is_finalizing() or os.getpid() != self.pid
-
-    def awaits_caller(self) -> bool:
-        """Whether the loop cannot finish its work until the calling code returns: that code
-        runs on the loop, or in a worker thread one of its tasks may be awaiting."""
-        return threading.get_ident() == self.thread_id or self in _serving.get()
-
-
-# Several when one broker's port calls another broker: each waits for the next.
-_serving: ContextVar[frozenset[_Gate]] = ContextVar("llmbroker_serving", default=frozenset())
-
-
-class _Workers(ThreadPoolExecutor):
-    """The loop's default executor. Unlike asyncio's own it carries the context, so a close
-    made under a plain ``run_in_executor`` is recognised as one the loop may be awaiting."""
-
-    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
-        return super().submit(copy_context().run, fn, *args, **kwargs)
 
 
 class _Handover:
@@ -94,8 +81,9 @@ class _Handover:
         self._unanswered.acquire()
 
     def begin(self) -> None:
-        # In this callback's own copy of the caller's context.
-        _serving.set(_serving.get() | {self._gate})
+        if self._gate.shut:
+            self.drop()
+            return
         self._task = asyncio.ensure_future(self._coro)
         self._task.add_done_callback(self._settled)
 
@@ -109,16 +97,19 @@ class _Handover:
         with suppress(RuntimeError):  # released already
             self._unanswered.release()
 
+    def drop(self) -> None:
+        """Let the caller go with nothing run."""
+        if self._task is None:
+            self._coro.close()
+        self.release()
+
     def result(self) -> Any:
         self._unanswered.acquire()
         # Kept nowhere past this call: an error's traceback holds this frame, and through
         # a cycle with the task it would keep the broker from being freed when dropped.
         task, self._task = self._task, None
         try:
-            if task is None:
-                self._coro.close()
-                raise _BrokerClosedError
-            if not task.done():
+            if task is None or not task.done():
                 raise _BrokerClosedError
             if task.cancelled():
                 raise CancelledError
@@ -154,13 +145,13 @@ def _run_loop(loop: asyncio.AbstractEventLoop, gate: _Gate, _pinned: AsyncBroker
             loop.close()
             # Handed over too late for the loop to run it, or left by a loop that broke.
             for call in list(gate.waiting):
-                call.release()
+                call.drop()
 
 
 def _stopped(loop: asyncio.AbstractEventLoop, task: "asyncio.Task[None]") -> None:
     loop.stop()
     if not task.cancelled() and (exc := task.exception()) is not None:
-        logger.error("closing a broker nobody closed failed", exc_info=exc)
+        logger.error("closing the broker failed", exc_info=exc)
 
 
 def _stop_after_teardown(loop: asyncio.AbstractEventLoop, broker: AsyncBroker) -> None:
@@ -168,10 +159,11 @@ def _stop_after_teardown(loop: asyncio.AbstractEventLoop, broker: AsyncBroker) -
 
 
 def _shutdown(loop: asyncio.AbstractEventLoop, gate: _Gate, broker: AsyncBroker) -> None:
-    """The collector's backstop: schedule the teardown on the loop and return at once.
-    Waiting could deadlock on a lock the collecting thread already holds."""
-    gate.stops_itself = True
-    loop.call_soon_threadsafe(_stop_after_teardown, loop, broker)
+    """Answer every caller and leave the teardown to the loop. Nothing here waits, so it may
+    run anywhere: in a signal handler, in a finalizer, on the loop's own thread."""
+    gate.close()
+    with suppress(RuntimeError):  # a loop that broke is closed already
+        loop.call_soon_threadsafe(_stop_after_teardown, loop, broker)
 
 
 def _run_on(
@@ -191,7 +183,7 @@ def _run_on(
         try:
             loop.call_soon_threadsafe(call.begin)
         except RuntimeError:  # the loop closed after the check
-            call.release()
+            call.drop()
         return call.result()
     except CancelledError:
         if gate.shut:
@@ -305,16 +297,21 @@ class Stream:
     def usage(self) -> Usage | None:
         return self._async.usage
 
+    def _ended(self) -> bool:
+        return not self._finalizer.alive or self._async.closed or self._broker._gate.shut  # noqa: SLF001
+
     def __iter__(self) -> "Stream":
         return self
 
     def __next__(self) -> str:
-        if not self._finalizer.alive or self._async.closed:
+        if self._ended():
             raise StopIteration
         try:
             delta = self._run(_pull(self._async))
-        except (CancelledError, _BrokerClosedError):
-            # A close of this stream or of the broker, made from another thread, ends it.
+        except _BrokerClosedError:
+            raise StopIteration from None
+        except CancelledError:
+            # A close made from another thread ends the stream.
             if self._async.closed:
                 raise StopIteration from None
             raise
@@ -325,6 +322,8 @@ class Stream:
     def another(self) -> Result | None:
         try:
             answer = self._run(self._async.another())
+        except _BrokerClosedError:
+            raise RuntimeError("the stream is closed") from None
         except CancelledError:
             if self._async.closed:
                 raise RuntimeError("the stream is closed") from None
@@ -335,18 +334,17 @@ class Stream:
         self._run(self._async.record_quality(score))
 
     def close(self) -> None:
-        """Close all provider work and wait for its settlement."""
-        gate = self._broker._gate  # noqa: SLF001
-        if gate.lost() or gate.awaits_caller():
-            self._finalizer()
+        """Close all provider work and wait for its settlement, unless the broker closes."""
+        if threading.get_ident() == self._broker._gate.thread_id:  # noqa: SLF001
+            self._finalizer()  # a host's finalizer, collected on the loop it would wait for
             return
         if self._finalizer.detach() is None:
             return
-        with suppress(_BrokerClosedError):  # the broker's own close has settled it
+        with suppress(_BrokerClosedError):  # which closes the stream too
             self._run(self._async.aclose())
 
     def __enter__(self) -> "Stream":
-        if not self._finalizer.alive or self._async.closed:
+        if self._ended():
             raise RuntimeError("the stream is closed")
         return self
 
@@ -444,6 +442,8 @@ class CallSurface(ABC):
     ) -> Stream:
         """Return an owned stream that can supply another complete pool answer. The
         broker closes it; ``with`` or ``close()`` releases it earlier."""
+        if self._owner._gate.shut:  # noqa: SLF001
+            raise _BrokerClosedError
         return Stream(
             self._owner,
             self._loop,
@@ -576,7 +576,6 @@ class Broker(CallSurface):
             direct=direct,
         )
         self._loop = asyncio.new_event_loop()
-        self._loop.set_default_executor(_Workers(thread_name_prefix="llmbroker"))
         self._gate = _Gate()
         self._thread = threading.Thread(
             target=_run_loop,
@@ -638,19 +637,9 @@ class Broker(CallSurface):
 
     # ── lifecycle ──
     def close(self) -> None:
-        """Close every owned stream and wait until each is settled and journaled."""
-        if self._gate.lost() or self._gate.awaits_caller():
-            self._finalizer()
-            return
-        if self._finalizer.detach() is None:
-            if self._gate.stops_itself:  # never behind a waiting close: this may interrupt it
-                self._thread.join()
-            return
-        try:
-            self._run(self._async.aclose())
-        finally:
-            self._loop.call_soon_threadsafe(self._loop.stop)
-            self._thread.join()
+        """Return at once, with every call in flight refused; streams and ports are then
+        closed in the background, which the process may exit without."""
+        self._finalizer()
 
     def __enter__(self) -> "Broker":
         return self

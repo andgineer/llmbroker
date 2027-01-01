@@ -323,7 +323,6 @@ def test_closing_the_broker_ends_its_open_sync_streams(tmp_path, pulled):
     if pulled:
         assert next(stream) == "one"
     broker.close()
-    assert [body.closed.is_set() for body in provider.bodies] == ([True] if pulled else [])
     with pytest.raises(StopIteration):
         next(stream)
     with pytest.raises(RuntimeError, match="the stream is closed"), stream:
@@ -333,6 +332,8 @@ def test_closing_the_broker_ends_its_open_sync_streams(tmp_path, pulled):
         broker.stream("hi")
     with pytest.raises(RuntimeError, match="the broker is closed"):
         broker.for_scope("alice").stream("hi")
+    broker._thread.join(timeout=5.0)
+    assert [body.closed.is_set() for body in provider.bodies] == ([True] if pulled else [])
 
 
 # --------------------------------------------------------------------------- #
@@ -483,7 +484,8 @@ def test_closing_the_broker_settles_and_journals_its_open_stream(tmp_path):
     stream = broker.stream("hi")
     assert next(stream) == "one"
     broker.close()
-    assert not loop_thread.is_alive()  # close() returns only once the loop has stopped
+    loop_thread.join(timeout=5.0)
+    assert not loop_thread.is_alive()
     assert provider.bodies[0].closed.is_set()
     with _broker(tmp_path, provider, "a") as reopened:
         (row,) = reopened.calls(limit=10)
@@ -501,7 +503,7 @@ def test_a_failed_teardown_after_collection_is_logged(tmp_path, monkeypatch, cap
     gc.collect()
     loop_thread.join(timeout=5.0)
     assert not loop_thread.is_alive()
-    (record,) = [r for r in caplog.records if "nobody closed" in r.getMessage()]
+    (record,) = [r for r in caplog.records if "closing the broker failed" in r.getMessage()]
     assert record.exc_info[1].args == ("store is gone",)
 
 
@@ -599,6 +601,8 @@ def test_a_close_from_another_thread_ends_a_blocked_pull(tmp_path, closer):
             assert provider.bodies[0].closed.wait(timeout=0.2) is False  # the reader is blocked
             (stream if closer == "stream" else broker).close()
             assert rest.result(timeout=5.0) == []
+        if closer == "broker":
+            broker._thread.join(timeout=5.0)
         assert provider.bodies[0].closed.is_set()
     finally:
         broker.close()
@@ -629,6 +633,8 @@ def test_a_close_from_another_thread_ends_a_reader_in_its_with_block(tmp_path, c
         thread.join(timeout=5.0)
         assert not thread.is_alive()
     assert got == ["one", "end"]
+    if closer == "broker":
+        broker._thread.join(timeout=5.0)
     assert provider.bodies[0].closed.is_set()
     assert not broker._async._streams
     broker.close()

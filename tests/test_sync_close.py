@@ -7,7 +7,9 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import weakref
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
 import httpx
@@ -15,7 +17,7 @@ import pytest
 
 from llmbroker.standalone.registry import Registry
 from llmbroker.standalone.secrets import DictSecrets
-from llmbroker.standalone.store import InMemoryStore
+from llmbroker.standalone.store import FileStore, InMemoryStore
 from llmbroker.sync import Broker
 
 
@@ -148,6 +150,61 @@ def test_threads_racing_a_close_all_return(tmp_path):
             assert "closed" in seen[0]
 
 
+class _AddedLate(set):
+    """Waiting calls, where ``before`` runs just ahead of each call being registered."""
+
+    def __init__(self, before) -> None:
+        super().__init__()
+        self._before = before
+
+    def add(self, call) -> None:
+        self._before()
+        super().add(call)
+
+
+def test_a_call_registered_after_the_close_looked_for_callers_is_never_run(tmp_path):
+    """Run, it could outwait a teardown that never ends, with nobody left to release it."""
+    broker = _broker(tmp_path)
+    broker._gate.waiting = _AddedLate(broker.close)
+    ran = []
+
+    async def work() -> None:
+        ran.append(True)
+
+    _, done, seen = _in_thread(lambda: broker._run(work()))
+
+    assert done.wait(timeout=5.0), "the caller waits forever"
+    assert str(seen[0]) == "the broker is closed"
+    broker._thread.join(timeout=5.0)
+    assert ran == []
+
+
+def test_a_call_handed_over_after_the_loop_last_ran_is_answered(tmp_path, monkeypatch):
+    broker = _broker(tmp_path)
+    loop, close_loop = broker._loop, broker._loop.close
+    last_ran, handed_over = threading.Event(), threading.Event()
+
+    def closing() -> None:
+        last_ran.set()
+        handed_over.wait(timeout=5.0)
+        close_loop()
+
+    def finish_the_loop() -> None:
+        broker.close()
+        last_ran.wait(timeout=5.0)
+        hand_over = loop.call_soon_threadsafe
+        monkeypatch.setattr(
+            loop, "call_soon_threadsafe", lambda *args: (hand_over(*args), handed_over.set())
+        )
+
+    monkeypatch.setattr(loop, "close", closing)
+    broker._gate.waiting = _AddedLate(finish_the_loop)
+    _, done, seen = _in_thread(broker.count)
+
+    assert done.wait(timeout=5.0), "the caller waits forever"
+    assert str(seen[0]) == "the broker is closed"
+
+
 def _closing_mid_handover(broker: Broker, monkeypatch, close) -> None:
     """Run ``close`` on the calling thread while it is handing a call to the loop, as a
     signal handler or a collected object's finalizer may."""
@@ -222,6 +279,8 @@ def test_a_close_on_the_loops_own_thread_does_not_wait_for_it(tmp_path, closed):
         _, done, seen = _in_thread(broker.count)
         assert done.wait(timeout=5.0), "the loop waits for itself"
         assert seen == [1]
+        assert broker.count() == 1  # by now what the close scheduled has run
+        assert stream._async.closed
         broker.close()
 
     broker._thread.join(timeout=5.0)
@@ -252,6 +311,7 @@ def test_a_port_that_breaks_the_loop_leaves_no_caller_waiting(tmp_path):
     assert closed.wait(timeout=5.0)
     for _, done, _ in calls:
         assert done.wait(timeout=5.0), "the caller waits forever"
+    broker._thread.join(timeout=5.0)  # its traceback belongs to this test
 
 
 def test_another_ended_by_the_closing_broker_says_the_stream_is_closed(tmp_path):
@@ -321,19 +381,35 @@ async def _streaming(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, content=body)
 
 
-async def _in_default_executor(call) -> None:
-    await asyncio.get_running_loop().run_in_executor(None, call)
+def test_a_store_that_never_returns_holds_nobody_once_the_broker_closes(tmp_path):
+    """Its own close, a stream's close and the reader all wait on that store until then."""
+    writing = threading.Event()
+
+    class StuckStore(InMemoryStore):
+        async def record(self, call) -> None:
+            writing.set()
+            await asyncio.sleep(3600)
+
+    broker = _broker(tmp_path, _streaming)
+    broker._async._router._store = broker._async._store = StuckStore()
+    stream = broker.stream("hi")
+    _, read, _ = _in_thread(lambda: list(stream))
+    assert writing.wait(timeout=5.0)
+    _, stream_closed, _ = _in_thread(stream.close)
+
+    began = time.monotonic()
+    broker.close()
+
+    assert time.monotonic() - began < 1.0
+    assert read.wait(timeout=5.0)
+    assert stream_closed.wait(timeout=5.0)
 
 
-@pytest.mark.parametrize("in_worker", [asyncio.to_thread, _in_default_executor])
-@pytest.mark.parametrize("closed", ["broker", "stream"])
-def test_a_close_from_a_worker_the_loop_awaits_does_not_wait_for_it(tmp_path, closed, in_worker):
-    """The store's own thread closes what is waiting for that store to finish."""
-
+def test_a_store_may_close_its_own_broker_from_a_thread_pool_of_its_own(tmp_path):
     class ClosingStore(InMemoryStore):
         async def record(self, call) -> None:
-            await in_worker(stream.close if closed == "stream" else broker.close)
-            await super().record(call)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                await asyncio.get_running_loop().run_in_executor(pool, broker.close)
 
     broker = _broker(tmp_path, _streaming)
     broker._async._router._store = broker._async._store = ClosingStore()
@@ -341,8 +417,7 @@ def test_a_close_from_a_worker_the_loop_awaits_does_not_wait_for_it(tmp_path, cl
     _, done, _ = _in_thread(lambda: list(stream))
 
     assert done.wait(timeout=5.0), "the close and the store wait for each other"
-    _, closed_again, _ = _in_thread(broker.close)
-    assert closed_again.wait(timeout=5.0)
+    broker._thread.join(timeout=5.0)
     assert not broker._thread.is_alive()
 
 
@@ -366,26 +441,15 @@ def test_a_close_from_a_worker_of_another_broker_the_loop_awaits_does_not_wait(t
     inner.close()
 
 
-def test_a_close_after_one_that_did_not_wait_waits_for_the_journal(tmp_path):
-    """The host may exit right after its own close, and the loop's thread with it."""
-    rows = []
-
-    class SlowStore(InMemoryStore):
-        async def record(self, call) -> None:
-            await asyncio.sleep(0.2)
-            rows.append(call)
-
+def test_an_open_stream_is_still_journaled_while_the_process_lives(tmp_path):
     broker = _broker(tmp_path, _streaming)
-    broker._async._router._store = broker._async._store = SlowStore()
-    stream = broker.stream("hi")
-    next(stream)
-    first = threading.Event()
-    broker._loop.call_soon_threadsafe(lambda: (broker.close(), first.set()))
-    assert first.wait(timeout=5.0)
+    store = broker._async._router._store = broker._async._store = FileStore(tmp_path / "store")
+    next(broker.stream("hi"))
 
     broker.close()
 
-    assert len(rows) == 1
+    broker._thread.join(timeout=5.0)
+    assert len(asyncio.run(store.calls(limit=5))) == 1
 
 
 _HOST = """

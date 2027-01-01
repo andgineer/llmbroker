@@ -270,9 +270,12 @@ dropping it closes its own connection to the provider.
 ([`decisions.md`](../decisions.md#a-sync-stream-keeps-its-broker)), so a stream ends
 quietly short of its answer only once it is closed: by its reader, or by closing the
 broker. Closing the broker — leaving its `with` block, the normal way, or calling
-`close()` — is the orderly shutdown: it closes every stream the broker owns, waits
-until each is settled and journaled, and refuses new streams. Closing stays optional
-for an ordinary script. A broker that is simply dropped is still cleaned up, as a
+`close()` — returns at once: it refuses every new call, ends the ones in flight, and
+closes the streams and the ports in the background. Nothing waits for that, and a process
+that exits first loses the rows of the answers the close cut short; an answer already
+returned was journaled before it was
+([`decisions.md`](../decisions.md#a-synchronous-close-never-waits)). Closing stays
+optional for an ordinary script. A broker that is simply dropped is still cleaned up, as a
 backstop: the collector only starts that teardown on the broker's own loop and
 returns, so it never blocks the thread it runs on, and it promises no journal row for
 an answer still in flight. Interpreter exit runs no teardown at all.

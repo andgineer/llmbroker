@@ -304,11 +304,12 @@ with llmbroker.Broker("broker.db") as broker:
 
 For `AsyncBroker`, use `async with` or `await broker.aclose()`.
 
-Closing the broker, with the `with` block above or `close()`, waits until its open
-streams are cancelled and recorded in the call journal. Closing stays optional for an
-ordinary script: a synchronous broker that is simply dropped, or still open when the
-process exits, is released without waiting, and an answer still being streamed at
-that moment may be missing from the journal.
+Closing a synchronous broker, with the `with` block above or `close()`, returns at
+once. Calls still running in other threads end with a "the broker is closed" error,
+open streams end, and connections are released in the background. If the process exits
+straight away, an answer that was cut short may be missing from the call journal; every
+answer you received is already there. `await broker.aclose()` waits until everything is
+recorded. Closing stays optional for an ordinary script.
 
 ## Call journal {#journal}
 
