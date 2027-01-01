@@ -1,0 +1,15 @@
+ERROR    llmbroker.broker:health.py:176 pool degraded, no failover left: 1 of 1 providers usable
+ERROR    llmbroker.broker:attempt.py:233 llmbroker: store.record failed
+Traceback (most recent call last):
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/streaming.py", line 326, in stream_attempt
+    yield delta
+GeneratorExit
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/attempt.py", line 230, in _record
+    await self._store.record(call)
+  File "/home/runner/work/llmbroker/llmbroker/tests/test_rating_by_call.py", line 381, in record
+    raise OSError("journal is unavailable")
+OSError: journal is unavailable

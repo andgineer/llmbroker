@@ -1,0 +1,3 @@
+ERROR    llmbroker.broker:health.py:176 pool degraded, no failover left: 1 of 1 providers usable
+WARNING  llmbroker.broker:pool.py:486 LLM a cooling for 0s
+WARNING  llmbroker.broker:pool.py:486 LLM a cooling for 60s

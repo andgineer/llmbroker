@@ -1,0 +1,86 @@
+ERROR    llmbroker.broker:health.py:176 pool degraded, no failover left: 1 of 1 providers usable
+ERROR    asyncio:base_events.py:1890 Task was destroyed but it is pending!
+task: <Task cancelling name='Task-15258' coro=<AsyncCallSurface.ask() done, defined at /home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/llms.py:62> wait_for=<Future finished result=None> cb=[_Handover._settled(), gather.<locals>._done_callback() at /opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/asyncio/tasks.py:829]>
+ERROR    asyncio:base_events.py:1890 Task was destroyed but it is pending!
+task: <Task cancelling name='Task-15259' coro=<AsyncCallSurface.ask() done, defined at /home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/llms.py:62> wait_for=<Future finished result=None> cb=[_Handover._settled(), gather.<locals>._done_callback() at /opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/asyncio/tasks.py:829]>
+ERROR    asyncio:base_events.py:1890 Task exception was never retrieved
+future: <Task finished name='Task-15260' coro=<AsyncCallSurface.ask() done, defined at /home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/llms.py:62> exception=SystemExit()>
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/threading.py", line 1044, in _bootstrap_inner
+    self.run()
+    ~~~~~~~~^^
+  File "/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/threading.py", line 995, in run
+    self._target(*self._args, **self._kwargs)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/sync.py", line 143, in _run_loop
+    loop.run_until_complete(_cancel_unfinished())
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/asyncio/base_events.py", line 713, in run_until_complete
+    self.run_forever()
+    ~~~~~~~~~~~~~~~~^^
+  File "/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/asyncio/base_events.py", line 684, in run_forever
+    self._run_once()
+    ~~~~~~~~~~~~~~^^
+  File "/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/asyncio/base_events.py", line 2061, in _run_once
+    handle._run()
+    ~~~~~~~~~~~^^
+  File "/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/asyncio/events.py", line 89, in _run
+    self._context.run(self._callback, *self._args)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/llms.py", line 75, in ask
+    return await caller._chat(
+           ^^^^^^^^^^^^^^^^^^^
+    ...<10 lines>...
+    )
+    ^
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/llms.py", line 301, in _chat
+    return await self._router.chat(self._ring, messages, options, tools=tools)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/router.py", line 114, in chat
+    answer = await self._alone(call, configs[0])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/router.py", line 197, in _alone
+    answer = await call.run(attempt)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/broker/router.py", line 332, in _answer
+    content, tool_calls, usage = await call_provider(
+                                 ^^^^^^^^^^^^^^^^^^^^
+    ...<7 lines>...
+    )
+    ^
+  File "/home/runner/work/llmbroker/llmbroker/src/llmbroker/chat.py", line 220, in call_provider
+    resp = await active.post(url, headers=headers, json=body, timeout=timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/llmbroker/llmbroker/.venv/lib/python3.13/site-packages/httpx/_client.py", line 1859, in post
+    return await self.request(
+           ^^^^^^^^^^^^^^^^^^^
+    ...<13 lines>...
+    )
+    ^
+  File "/home/runner/work/llmbroker/llmbroker/.venv/lib/python3.13/site-packages/httpx/_client.py", line 1540, in request
+    return await self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/llmbroker/llmbroker/.venv/lib/python3.13/site-packages/httpx/_client.py", line 1629, in send
+    response = await self._send_handling_auth(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+    )
+    ^
+  File "/home/runner/work/llmbroker/llmbroker/.venv/lib/python3.13/site-packages/httpx/_client.py", line 1657, in _send_handling_auth
+    response = await self._send_handling_redirects(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/home/runner/work/llmbroker/llmbroker/.venv/lib/python3.13/site-packages/httpx/_client.py", line 1694, in _send_handling_redirects
+    response = await self._send_single_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/llmbroker/llmbroker/.venv/lib/python3.13/site-packages/httpx/_client.py", line 1730, in _send_single_request
+    response = await transport.handle_async_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/llmbroker/llmbroker/.venv/lib/python3.13/site-packages/httpx/_transports/mock.py", line 41, in handle_async_request
+    response = await response
+               ^^^^^^^^^^^^^^
+  File "/home/runner/work/llmbroker/llmbroker/tests/test_sync_close.py", line 300, in handler
+    raise SystemExit from None
+SystemExit

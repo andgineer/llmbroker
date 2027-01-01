@@ -1,0 +1,2 @@
+ERROR    llmbroker.broker:health.py:103 direct= names 'opus-5', which the paid catalog does not carry — available aliases: opus, sonnet
+ERROR    llmbroker.broker:health.py:176 pool degraded, no failover left: 1 of 1 providers usable
