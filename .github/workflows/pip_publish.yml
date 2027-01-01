@@ -12,37 +12,46 @@ permissions: {}
 
 jobs:
   checks:
-    name: Require passed tests of this commit
+    name: Wait for CI to pass (runs no tests)
     runs-on: ubuntu-latest
     # Hosted jobs end after six hours; stop earlier and leave a clear timeout.
     timeout-minutes: 300
     permissions:
       actions: read
     steps:
-      - name: Wait for the test run on the default branch
+      - name: Ask GitHub for the CI result of this commit
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TEST_WORKFLOW: ci.yml
           BRANCH: ${{ github.event.repository.default_branch }}
         run: |
+          commit=${GITHUB_SHA:0:8}
           missing=0
           while true; do
-            state=$(gh run list --workflow "$TEST_WORKFLOW" --commit "$GITHUB_SHA" \
-              --branch "$BRANCH" --event push --limit 1 --json status,conclusion \
+            found=$(gh run list --workflow "$TEST_WORKFLOW" --commit "$GITHUB_SHA" \
+              --branch "$BRANCH" --event push --limit 1 --json status,conclusion,url \
               --jq '.[0] | if . == null then "missing"
-                elif .status == "completed" then .conclusion else "running" end') || state=unknown
-            echo "Tests of $GITHUB_SHA: $state"
+                elif .status == "completed" then "\(.conclusion) \(.url)"
+                else "running \(.url)" end') || found=unknown
+            read -r state url <<< "$found"
             case "$state" in
-              success) exit 0 ;;
-              running | unknown) ;;
-              # A tag pushed right after its commit can arrive before GitHub lists the test run.
-              missing) missing=$((missing + 1)) ;;
+              success)
+                echo "CI passed for $commit: $url"
+                exit 0
+                ;;
+              running) echo "CI run for $commit is still running, checking again in 30 s: $url" ;;
+              unknown) echo "GitHub did not answer, checking again in 30 s" ;;
+              missing)
+                # A tag pushed right after its commit can arrive before GitHub lists the CI run.
+                missing=$((missing + 1))
+                echo "No CI run for $commit on $BRANCH yet, checking again in 30 s"
+                ;;
               *) missing=10 ;;
             esac
             if [ "$missing" -ge 10 ]; then
-              echo "::error::Not published: tests of $GITHUB_SHA on $BRANCH: $state." \
-                "Rerun them, then rerun this job."
+              echo "::error::Not published: the CI run for $commit on $BRANCH is $state." \
+                "Rerun CI, then rerun this job. $url"
               exit 1
             fi
             sleep 30
