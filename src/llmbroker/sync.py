@@ -3,12 +3,15 @@ to an ``AsyncBroker`` on a dedicated background event-loop thread."""
 
 import asyncio
 import logging
+import os
+import sys
 import threading
 import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Coroutine, Mapping, Sequence
-from concurrent.futures import CancelledError
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from contextlib import suppress
+from contextvars import ContextVar, copy_context
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -41,24 +44,117 @@ from llmbroker.protocols.store import StoreProtocol
 logger = logging.getLogger("llmbroker.broker")
 
 
-def _run_loop(loop: asyncio.AbstractEventLoop, _pinned: AsyncBroker) -> None:
+class _BrokerClosedError(RuntimeError):
+    def __init__(self) -> None:
+        super().__init__("the broker is closed")
+
+
+class _Gate:
+    """Whether the loop still takes calls, and those it owes an answer."""
+
+    def __init__(self) -> None:
+        self.shut = False
+        self.stops_itself = False  # a teardown nobody waits for is under way
+        self.thread_id: int | None = None
+        self.pid = os.getpid()
+        self.waiting: set[_Handover] = set()
+
+    def lost(self) -> bool:
+        """Whether the loop's thread will never run again: interpreter exit froze it, or
+        this process is a fork, which has no such thread."""
+        return sys.is_finalizing() or os.getpid() != self.pid
+
+    def awaits_caller(self) -> bool:
+        """Whether the loop cannot finish its work until the calling code returns: that code
+        runs on the loop, or in a worker thread one of its tasks may be awaiting."""
+        return threading.get_ident() == self.thread_id or self in _serving.get()
+
+
+# Several when one broker's port calls another broker: each waits for the next.
+_serving: ContextVar[frozenset[_Gate]] = ContextVar("llmbroker_serving", default=frozenset())
+
+
+class _Workers(ThreadPoolExecutor):
+    """The loop's default executor. Unlike asyncio's own it carries the context, so a close
+    made under a plain ``run_in_executor`` is recognised as one the loop may be awaiting."""
+
+    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
+        return super().submit(copy_context().run, fn, *args, **kwargs)
+
+
+class _Handover:
+    """One call's way to the loop and back. A bare lock, not a ``Future``: a signal handler
+    may close the broker on a thread inside the ``Future``'s own lock, which the loop needs."""
+
+    def __init__(self, gate: _Gate, coro: Coroutine[Any, Any, Any]) -> None:
+        self._gate = gate
+        self._coro = coro
+        self._task: asyncio.Task[Any] | None = None
+        self._unanswered = threading.Lock()
+        self._unanswered.acquire()
+
+    def begin(self) -> None:
+        # In this callback's own copy of the caller's context.
+        _serving.set(_serving.get() | {self._gate})
+        self._task = asyncio.ensure_future(self._coro)
+        self._task.add_done_callback(self._settled)
+
+    def _settled(self, task: "asyncio.Task[Any]") -> None:
+        if not task.cancelled():
+            task.exception()  # marks it retrieved, should the caller have been interrupted
+        self.release()
+
+    def release(self) -> None:
+        """Let the caller go, answered or not."""
+        with suppress(RuntimeError):  # released already
+            self._unanswered.release()
+
+    def result(self) -> Any:
+        self._unanswered.acquire()
+        # Kept nowhere past this call: an error's traceback holds this frame, and through
+        # a cycle with the task it would keep the broker from being freed when dropped.
+        task, self._task = self._task, None
+        try:
+            if task is None:
+                self._coro.close()
+                raise _BrokerClosedError
+            if not task.done():
+                raise _BrokerClosedError
+            if task.cancelled():
+                raise CancelledError
+            return task.result()
+        finally:
+            del task
+
+
+async def _cancel_unfinished() -> None:
+    own = asyncio.current_task()
+    while tasks := asyncio.all_tasks() - {own}:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    await asyncio.get_running_loop().shutdown_asyncgens()
+
+
+def _run_loop(loop: asyncio.AbstractEventLoop, gate: _Gate, _pinned: AsyncBroker) -> None:
     """Thread target: own ``loop`` until it is stopped, then close it. Top-level on
     purpose — a bound method would keep the ``Broker`` reachable and its finalizer could
     never fire."""
     # A daemon thread's frame outlives interpreter exit, so ``_pinned`` keeps its streams'
     # pending tasks from being freed then, each printing "Task was destroyed but pending".
     asyncio.set_event_loop(loop)
+    gate.thread_id = threading.get_ident()
     try:
         loop.run_forever()
     finally:
-        loop.close()
-
-
-async def _teardown(broker: AsyncBroker) -> None:
-    try:
-        await broker.aclose()
-    finally:
-        await asyncio.get_running_loop().shutdown_asyncgens()
+        gate.shut = True
+        try:
+            loop.run_until_complete(_cancel_unfinished())
+        finally:
+            loop.close()
+            # Handed over too late for the loop to run it, or left by a loop that broke.
+            for call in list(gate.waiting):
+                call.release()
 
 
 def _stopped(loop: asyncio.AbstractEventLoop, task: "asyncio.Task[None]") -> None:
@@ -68,17 +164,41 @@ def _stopped(loop: asyncio.AbstractEventLoop, task: "asyncio.Task[None]") -> Non
 
 
 def _stop_after_teardown(loop: asyncio.AbstractEventLoop, broker: AsyncBroker) -> None:
-    loop.create_task(_teardown(broker)).add_done_callback(partial(_stopped, loop))
+    loop.create_task(broker.aclose()).add_done_callback(partial(_stopped, loop))
 
 
-def _shutdown(loop: asyncio.AbstractEventLoop, broker: AsyncBroker) -> None:
+def _shutdown(loop: asyncio.AbstractEventLoop, gate: _Gate, broker: AsyncBroker) -> None:
     """The collector's backstop: schedule the teardown on the loop and return at once.
     Waiting could deadlock on a lock the collecting thread already holds."""
+    gate.stops_itself = True
     loop.call_soon_threadsafe(_stop_after_teardown, loop, broker)
 
 
-def _run_on(loop: asyncio.AbstractEventLoop, coro: Coroutine[Any, Any, Any]) -> Any:
-    return asyncio.run_coroutine_threadsafe(coro, loop).result()
+def _run_on(
+    loop: asyncio.AbstractEventLoop,
+    gate: _Gate,
+    coro: Coroutine[Any, Any, Any],
+) -> Any:
+    if gate.shut or gate.lost():
+        coro.close()
+        raise _BrokerClosedError
+    if threading.get_ident() == gate.thread_id:
+        coro.close()
+        raise RuntimeError("a synchronous call cannot be made from the broker's own loop")
+    call = _Handover(gate, coro)
+    gate.waiting.add(call)
+    try:
+        try:
+            loop.call_soon_threadsafe(call.begin)
+        except RuntimeError:  # the loop closed after the check
+            call.release()
+        return call.result()
+    except CancelledError:
+        if gate.shut:
+            raise _BrokerClosedError from None
+        raise
+    finally:
+        gate.waiting.discard(call)
 
 
 async def _pull(handle: StreamHandle) -> str | None:
@@ -163,7 +283,7 @@ class Stream:
         handle: StreamHandle,
     ) -> None:
         self._broker = broker  # a live stream keeps its broker, and so its loop, alive
-        self._run = partial(_run_on, loop)
+        self._run = broker._run  # noqa: SLF001
         self._async = handle
         self._finalizer = weakref.finalize(self, _abandon, loop, handle)
         # At exit the loop thread dies with the process; a close scheduled then never runs.
@@ -193,7 +313,7 @@ class Stream:
             raise StopIteration
         try:
             delta = self._run(_pull(self._async))
-        except CancelledError:
+        except (CancelledError, _BrokerClosedError):
             # A close of this stream or of the broker, made from another thread, ends it.
             if self._async.closed:
                 raise StopIteration from None
@@ -203,7 +323,12 @@ class Stream:
         return delta
 
     def another(self) -> Result | None:
-        answer = self._run(self._async.another())
+        try:
+            answer = self._run(self._async.another())
+        except CancelledError:
+            if self._async.closed:
+                raise RuntimeError("the stream is closed") from None
+            raise
         return None if answer is None else Result(self._run, answer)
 
     def record_quality(self, score: float) -> None:
@@ -211,10 +336,14 @@ class Stream:
 
     def close(self) -> None:
         """Close all provider work and wait for its settlement."""
-        # A closing broker settles the stream itself, and its loop may stop before running this.
-        if self._finalizer.detach() is None or self._broker._closing:  # noqa: SLF001
+        gate = self._broker._gate  # noqa: SLF001
+        if gate.lost() or gate.awaits_caller():
+            self._finalizer()
             return
-        self._run(self._async.aclose())
+        if self._finalizer.detach() is None:
+            return
+        with suppress(_BrokerClosedError):  # the broker's own close has settled it
+            self._run(self._async.aclose())
 
     def __enter__(self) -> "Stream":
         if not self._finalizer.alive or self._async.closed:
@@ -401,7 +530,7 @@ class LLMs(CallSurface):
     ) -> None:
         self._broker = broker  # a live caller keeps its broker, and so its loop, alive
         self._loop = loop
-        self._run = partial(_run_on, loop)
+        self._run = broker._run  # noqa: SLF001
         self._async = async_llms
 
     def for_preset(self, preset: str) -> "LLMs":
@@ -447,19 +576,21 @@ class Broker(CallSurface):
             direct=direct,
         )
         self._loop = asyncio.new_event_loop()
+        self._loop.set_default_executor(_Workers(thread_name_prefix="llmbroker"))
+        self._gate = _Gate()
         self._thread = threading.Thread(
             target=_run_loop,
-            args=(self._loop, self._async),
+            args=(self._loop, self._gate, self._async),
             daemon=True,
             name="llmbroker-loop",
         )
         self._thread.start()
         # Backstop for a Broker nobody closes. The callback never holds self, so it does
         # not pin the instance it is registered on.
-        self._finalizer = weakref.finalize(self, _shutdown, self._loop, self._async)
+        self._finalizer = weakref.finalize(self, _shutdown, self._loop, self._gate, self._async)
         # At exit the executors are already shut, so a teardown could journal nothing.
         self._finalizer.atexit = False
-        self._run = partial(_run_on, self._loop)
+        self._run = partial(_run_on, self._loop, self._gate)
 
     @property
     def llms(self) -> "LLMs":
@@ -506,16 +637,17 @@ class Broker(CallSurface):
         self._run(self._async.enable_llm(name))
 
     # ── lifecycle ──
-    @property
-    def _closing(self) -> bool:
-        return not self._finalizer.alive
-
     def close(self) -> None:
         """Close every owned stream and wait until each is settled and journaled."""
+        if self._gate.lost() or self._gate.awaits_caller():
+            self._finalizer()
+            return
         if self._finalizer.detach() is None:
+            if self._gate.stops_itself:  # never behind a waiting close: this may interrupt it
+                self._thread.join()
             return
         try:
-            self._run(_teardown(self._async))
+            self._run(self._async.aclose())
         finally:
             self._loop.call_soon_threadsafe(self._loop.stop)
             self._thread.join()

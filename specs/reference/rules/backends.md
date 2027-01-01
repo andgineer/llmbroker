@@ -107,6 +107,17 @@ than an afterthought. Both start lazily — no explicit start call — and suppo
 is always by name; a plain `KeyError` signals a missing LLM everywhere in the
 public API.
 
+**No thread is left waiting on a closed synchronous broker.** Every call handed over
+before the loop stops ends with its result or an error, and a later one is refused:
+a call left behind on a stopped loop blocks its thread for good, with nothing logged.
+A close never waits for itself either: made on the loop's own thread, or in a worker
+thread the loop may be awaiting, it starts the teardown and returns; a later close made
+elsewhere waits for that teardown, or the process could exit before its rows are written.
+A worker thread is recognised by the context it was given, so a port that runs threads of
+its own, outside asyncio's default ones, carries its context into them. Where the loop's
+thread no longer runs — at interpreter exit, in a forked child — a call is refused and
+a close returns at once.
+
 Pool provisioning is a lazy idempotent initializer with double-checked locking:
 it loads the registry into the pool and raises if it is empty, naming the sync
 that would fill it. Every method that routes or views the live pool calls it
