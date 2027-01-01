@@ -67,7 +67,7 @@
 | src/llmbroker/standalone/registry.py      |       80 |        0 |    100% |           |
 | src/llmbroker/standalone/secrets.py       |       85 |        4 |     95% |29, 127, 134, 139 |
 | src/llmbroker/standalone/store.py         |      149 |        5 |     97% |157, 180-181, 213-214 |
-| src/llmbroker/sync.py                     |      317 |        7 |     98% |185-186, 263, 317, 328-330 |
+| src/llmbroker/sync.py                     |      317 |        5 |     98% |263, 317, 328-330 |
 | src/llmbroker/tool\_loop.py               |       48 |        1 |     98% |        33 |
 | src/llmbroker/util/atomic.py              |       17 |        3 |     82% |     29-31 |
 | src/llmbroker/vault/secrets.py            |       29 |        3 |     90% | 26, 62-63 |
@@ -76,7 +76,7 @@
 | src/llmbroker/wire/protocol.py            |       11 |        0 |    100% |           |
 | src/llmbroker/wire/responses.py           |      143 |        3 |     98% |43, 53, 104 |
 | src/llmbroker/wire/usage.py               |       40 |        0 |    100% |           |
-| **TOTAL**                                 | **5393** |  **110** | **98%** |           |
+| **TOTAL**                                 | **5393** |  **108** | **98%** |           |
 
 
 ## Setup coverage badge
