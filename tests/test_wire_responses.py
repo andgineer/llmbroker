@@ -8,6 +8,7 @@ import httpx
 import pytest
 from support import INVALID_COUNTS, make_ring
 
+from llmbroker.broker.options import CallOptions
 from llmbroker.broker.pool import LLMPool
 from llmbroker.broker.result import CallReceipt
 from llmbroker.broker.router import Router
@@ -481,6 +482,7 @@ def test_a_pooled_chat_with_tools_speaks_responses():
             return await router.chat(
                 make_ring(),
                 [{"role": "system", "content": "s"}, {"role": "user", "content": "1+?"}],
+                CallOptions(),
                 tools=_TOOLS,
             )
         finally:
@@ -508,7 +510,9 @@ def test_a_pooled_stream_speaks_responses():
         store = _RecordingStore()
         router = await _router(store, _cfg("a"), handler=handler)
         receipt = CallReceipt()
-        routed = router.stream(make_ring(), [{"role": "user", "content": "hi"}], receipt)
+        routed = router.stream(
+            make_ring(), [{"role": "user", "content": "hi"}], receipt, CallOptions()
+        )
         try:
             async with aclosing(routed) as deltas:
                 return [d async for d in deltas], receipt, store
@@ -535,7 +539,9 @@ def test_an_abnormal_finish_on_responses_fails_over_to_the_next_model():
         store = _RecordingStore()
         router = await _router(store, _cfg("a"), _cfg("b", api="chat"), handler=handler)
         try:
-            return await router.chat(make_ring(), [{"role": "user", "content": "hi"}]), store
+            return await router.chat(
+                make_ring(), [{"role": "user", "content": "hi"}], CallOptions()
+            ), store
         finally:
             await router.aclose()
 
@@ -757,7 +763,7 @@ def test_a_pooled_unparsable_body_is_journaled_with_its_usage(api, body):
             _cfg("b", api="chat"),
             handler=lambda r: httpx.Response(200, json=body if r.url.host == "a" else ok),
         )
-        result = await router.chat(make_ring(), [{"role": "user", "content": "hi"}])
+        result = await router.chat(make_ring(), [{"role": "user", "content": "hi"}], CallOptions())
         await router.aclose()
         return result, store
 
@@ -786,7 +792,9 @@ def test_a_pooled_unparsable_chunk_is_journaled_with_its_usage(api, chunk, start
             handler=lambda r: _data(*broken) if r.url.host == "a" else _data(ok),
         )
         receipt = CallReceipt()
-        routed = router.stream(make_ring(), [{"role": "user", "content": "hi"}], receipt)
+        routed = router.stream(
+            make_ring(), [{"role": "user", "content": "hi"}], receipt, CallOptions()
+        )
         seen = []
         async with aclosing(routed) as deltas:
             try:

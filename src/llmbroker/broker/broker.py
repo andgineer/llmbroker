@@ -5,8 +5,7 @@ import asyncio
 import logging
 import time
 import tomllib
-from collections.abc import Mapping, Sequence
-from datetime import datetime
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 
@@ -14,13 +13,12 @@ from llmbroker.broker.aliases import AliasChange, resolve_declared
 from llmbroker.broker.catalog import Catalog
 from llmbroker.broker.keyring import KeyRing, known_refs
 from llmbroker.broker.learning import TAIL_READ_LIMIT, Learner, metrics_from_calls
-from llmbroker.broker.llms import AsyncLLMs
+from llmbroker.broker.llms import AsyncCallSurface, AsyncLLMs
 from llmbroker.broker.pool import LLMPool
 from llmbroker.broker.pool_view import PoolView
 from llmbroker.broker.presets import PresetSource
 from llmbroker.broker.refresher import ModelListRefresher
 from llmbroker.broker.report import alias_lines
-from llmbroker.broker.result import AsyncLLM, AsyncResult, StreamHandle
 from llmbroker.broker.router import Router
 from llmbroker.broker.source import (
     default_secrets,
@@ -28,19 +26,16 @@ from llmbroker.broker.source import (
     resolve_source,
     zero_config_ports,
 )
-from llmbroker.direct import AsyncDirectClient
+from llmbroker.broker.stream_owner import RoutedStream
 from llmbroker.exceptions import NoLLMAvailableError
 from llmbroker.home import home_dir
 from llmbroker.models import (
     AsyncResourceProtocol,
-    Call,
     DeclaredModels,
     KeyInfo,
     LifecyclePhase,
     LLMConfig,
     LLMMetrics,
-    LLMStats,
-    PoolSnapshot,
     SyncReport,
 )
 from llmbroker.optimizer import Optimizer
@@ -56,7 +51,6 @@ from llmbroker.standalone.secrets import as_secrets
 
 logger = logging.getLogger("llmbroker.broker")
 
-_DEFAULT_STATS_LIMIT = 1000
 _DEFAULT_SYNC_INTERVAL = 86_400.0  # seconds
 _DEFAULT_SYNC_SOURCE = "freetier"
 
@@ -115,7 +109,7 @@ def _resolve_sync(sync: str | None | _SyncDefault, registry: object) -> str | No
     )
 
 
-class AsyncBroker:
+class AsyncBroker(AsyncCallSurface):
     """Façade over the LLM pool: route completions, inspect state, edit the catalog.
 
     Every constructor argument is documented in ``docs/`` — "Model pool and calls"
@@ -198,10 +192,10 @@ class AsyncBroker:
         self._pool_view = PoolView(
             pool,
             self._metrics_map,
-            health=self._catalog.health_for,
-            direct_missing_keys=lambda: self._catalog.direct_missing_keys,
+            health=self._catalog.health.health_for,
+            direct_missing_keys=lambda: self._catalog.health.direct_missing_keys,
             direct_unresolved=lambda: self._catalog.direct_unresolved,
-            payable=lambda: self._catalog.payable,
+            payable=lambda: self._catalog.health.payable,
         )
 
         self._refresher = ModelListRefresher(
@@ -222,11 +216,15 @@ class AsyncBroker:
         self._last_underprov_alert: float = float("-inf")
         self._underprov_alert_interval: float = 60.0
         self._next_exhaustion_rebuild: float = float("-inf")
-        self._streams: set[StreamHandle] = set()
+        self._streams: set[RoutedStream] = set()
         self._closing: asyncio.Task[None] | None = None
-        self.llms = self._caller(self._shared_ring)
+        self.llms = self._caller_over(self._shared_ring)
 
-    def _caller(self, ring: KeyRing) -> AsyncLLMs:
+    @property
+    def _caller(self) -> AsyncLLMs:
+        return self.llms
+
+    def _caller_over(self, ring: KeyRing) -> AsyncLLMs:
         return AsyncLLMs(
             ring,
             router=self._router,
@@ -241,7 +239,7 @@ class AsyncBroker:
             release_stream=self._streams.discard,
         )
 
-    def _own_stream(self, stream: StreamHandle) -> None:
+    def _own_stream(self, stream: RoutedStream) -> None:
         if self._closing is not None:
             raise RuntimeError("the broker is closed")
         self._streams.add(stream)
@@ -266,7 +264,7 @@ class AsyncBroker:
                 known=self._known,
             )
             self._rings[scope] = ring
-        return self._caller(ring)
+        return self._caller_over(ring)
 
     async def rebuild(self) -> None:
         """Rebuild the pool: every caller's keys, the registry, pool membership, the
@@ -403,125 +401,6 @@ class AsyncBroker:
         await self.aclose()
 
     # ------------------------------------------------------------------
-    # Routing — delegated to the unscoped caller
-    # ------------------------------------------------------------------
-
-    async def ask(  # noqa: PLR0913 - the call knobs, one keyword each
-        self,
-        prompt: str,
-        *,
-        preset: str | None = None,
-        operation: str | None = None,
-        trace_id: str | None = None,
-        wait: float | None = None,
-        fastest_of: int | None = None,
-        parallel_recovery: bool = True,
-        response_format: dict | None = None,
-    ) -> AsyncResult:
-        return await self.llms.ask(
-            prompt,
-            preset=preset,
-            operation=operation,
-            trace_id=trace_id,
-            wait=wait,
-            fastest_of=fastest_of,
-            parallel_recovery=parallel_recovery,
-            response_format=response_format,
-        )
-
-    async def chat(  # noqa: PLR0913 - what to send, and the call knobs
-        self,
-        messages: list[dict],
-        *,
-        tools: list[dict] | None = None,
-        preset: str | None = None,
-        operation: str | None = None,
-        trace_id: str | None = None,
-        wait: float | None = None,
-        fastest_of: int | None = None,
-        parallel_recovery: bool = True,
-        response_format: dict | None = None,
-    ) -> AsyncResult:
-        return await self.llms.chat(
-            messages,
-            tools=tools,
-            preset=preset,
-            operation=operation,
-            trace_id=trace_id,
-            wait=wait,
-            fastest_of=fastest_of,
-            parallel_recovery=parallel_recovery,
-            response_format=response_format,
-        )
-
-    def stream(  # noqa: PLR0913 - the call knobs, one keyword each
-        self,
-        prompt: str,
-        *,
-        preset: str | None = None,
-        operation: str | None = None,
-        trace_id: str | None = None,
-        wait: float | None = None,
-        fastest_of: int | None = None,
-        parallel_recovery: bool = True,
-        response_format: dict | None = None,
-        stream_selection_window: float = 1.0,
-    ) -> StreamHandle:
-        """Return an owned stream that can supply another complete pool answer.
-        The broker closes it; use ``async with`` for earlier release."""
-        return self.llms.stream(
-            prompt,
-            preset=preset,
-            operation=operation,
-            trace_id=trace_id,
-            wait=wait,
-            fastest_of=fastest_of,
-            parallel_recovery=parallel_recovery,
-            response_format=response_format,
-            stream_selection_window=stream_selection_window,
-        )
-
-    async def direct(
-        self,
-        alias: str | None = None,
-        *,
-        name: str | None = None,
-    ) -> AsyncDirectClient:
-        """A client for exactly one model of your own — no pool, no failover.
-
-        Takes exactly one of ``alias`` or ``name=``; raises ``PoolModelError``,
-        ``UnknownModelError`` or ``MissingKeyError``. See ``docs/`` "Direct model calls".
-        """
-        return await self.llms.direct(alias, name=name)
-
-    async def record_quality(
-        self,
-        score: float,
-        *,
-        call_id: str | None = None,
-        trace_id: str | None = None,
-    ) -> None:
-        """Rate a past call — the delayed counterpart of ``result.record_quality``.
-
-        Takes exactly one key and rates the newest answered call it names within the
-        rating window; raises ``UnknownCallError`` when nothing there answered.
-        """
-        await self.llms.record_quality(score, call_id=call_id, trace_id=trace_id)
-
-    # ------------------------------------------------------------------
-    # Inspection
-    # ------------------------------------------------------------------
-
-    async def get(self, name: str) -> AsyncLLM:
-        return await self.llms.get(name)
-
-    async def count(self) -> int:
-        return await self.llms.count()
-
-    async def snapshot(self) -> PoolSnapshot:
-        return await self.llms.snapshot()
-
-    # ------------------------------------------------------------------
     # Manual disable — the one verdict that actually excludes
     # ------------------------------------------------------------------
 
@@ -540,42 +419,6 @@ class AsyncBroker:
         await self._pool.clear_disabled(name)
         if isinstance(self._store, DisabledMapProtocol):
             await self._store.set_disabled(name, False)
-
-    # ------------------------------------------------------------------
-    # Call journal
-    # ------------------------------------------------------------------
-
-    async def calls(
-        self,
-        *,
-        limit: int,
-        since: datetime | None = None,
-        operation: str | None = None,
-        trace_id: str | None = None,
-        call_id: str | None = None,
-    ) -> list[Call]:
-        """Newest-first journal tail for the whole installation — one caller's own rows
-        are ``for_scope(...).calls(...)``. One row per call attempt, each carrying the
-        newest score it was rated with. Never provisions the pool."""
-        return await self.llms.calls(
-            limit=limit,
-            since=since,
-            operation=operation,
-            trace_id=trace_id,
-            call_id=call_id,
-        )
-
-    async def stats(
-        self,
-        *,
-        since: datetime | None = None,
-        limit: int = _DEFAULT_STATS_LIMIT,
-        operation: str | None = None,
-    ) -> Mapping[str, LLMStats]:
-        """Per-model counts of call records over a window, keyed by model name.
-        ``limit`` caps rows read, not the window: totals summing to it mean the
-        window may be truncated. Never provisions the pool."""
-        return await self.llms.stats(since=since, limit=limit, operation=operation)
 
     async def _on_exhausted(self, exc: NoLLMAvailableError, ring: KeyRing, preset: str) -> bool:
         """The reactive trigger: a pool that could not answer is re-read, debounced and
@@ -608,7 +451,7 @@ class AsyncBroker:
         now = time.monotonic()
         if now - self._last_underprov_alert < self._underprov_alert_interval:
             return
-        payable = self._catalog.payable
+        payable = self._catalog.health.payable
         keyed_names = [
             name for name, cfg in self._pool.members(preset).items() if cfg.api_key_ref in payable
         ]

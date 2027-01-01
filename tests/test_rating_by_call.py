@@ -13,6 +13,7 @@ from support import make_ring
 
 from llmbroker.broker import llms as llms_module
 from llmbroker.broker.broker import AsyncBroker
+from llmbroker.broker.options import CallOptions
 from llmbroker.broker.pool import LLMPool
 from llmbroker.broker.result import CallReceipt, StreamHandle
 from llmbroker.broker.router import Router
@@ -74,15 +75,11 @@ def test_continuation_results_rate_distinct_answered_rows_without_reads():
             make_ring({"alice/K": "secret"}, scope="alice"),
             [{"role": "user", "content": "hi"}],
             receipt,
-            operation="summarize",
-            fastest_of=2,
+            CallOptions(operation="summarize", fastest_of=2),
         )
 
-        async def start():
-            return routed
-
         stream = StreamHandle(
-            start,
+            routed,
             receipt,
             operation="summarize",
             store=store,
@@ -486,16 +483,22 @@ async def test_a_blocked_record_keeps_the_call_unfinished_until_it_returns(tmp_p
 
     store = _Blocked(SqliteStore(str(tmp_path / "b.db")))
     async with _broker(tmp_path, store) as broker:
-        reading = asyncio.create_task(_answer(broker, "stream"))
+        await broker.ensure_pool()
+        broker._router._http_client = httpx.AsyncClient(transport=httpx.MockTransport(_sse_answer))
+        stream = broker.stream("x", operation="summarize")
+
+        async def read():
+            return "".join([delta async for delta in stream])
+
+        reading = asyncio.create_task(read())
         await asyncio.wait_for(entered.wait(), timeout=5.0)
-        (stream,) = broker._streams
         with pytest.raises(ValueError, match="not in the journal yet"):
             await stream.record_quality(1.0)
         assert broker._pool._slots["p1"].in_flight == 0
         assert store.ratings == []
 
         release.set()
-        text, answer = await asyncio.wait_for(reading, timeout=5.0)
-        await answer.record_quality(1.0)
+        text = await asyncio.wait_for(reading, timeout=5.0)
+        await stream.record_quality(1.0)
         assert text == "partial"
-        assert store.ratings == [(answer.call_id, 1.0)]
+        assert store.ratings == [(stream.call_id, 1.0)]

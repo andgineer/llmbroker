@@ -250,7 +250,7 @@ def test_underprov_alert_fires_despite_keyless_config_present(tmp_path, caplog):
             sync=None,
         ) as broker:
             await broker.ensure_pool()
-            assert broker._pool.config("p2").api_key_ref not in broker._catalog.payable
+            assert broker._pool.config("p2").api_key_ref not in broker._catalog.health.payable
             _make_unavailable(broker, "p1")
             with caplog.at_level("WARNING", logger="llmbroker.broker"):
                 broker._maybe_alert_underprov(_timeout_exc())

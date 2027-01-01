@@ -9,18 +9,20 @@ from functools import partial
 from typing import Any, NoReturn, cast
 
 from llmbroker.broker.keyring import KeyRing
+from llmbroker.broker.options import CallOptions
 from llmbroker.broker.result import AsyncResult, CallReceipt
-from llmbroker.broker.route_state import Outcome, RouteCall
+from llmbroker.broker.route_state import RouteCall
 from llmbroker.broker.streaming import (
     StreamBackend,
     StreamBudget,
     StreamLane,
     StreamRace,
     name,
+    publish,
     replacement,
     stream_attempt,
 )
-from llmbroker.exceptions import NoLLMAvailableError, StreamReplacementError
+from llmbroker.exceptions import NoLLMAvailableError, ProviderError, StreamReplacementError
 from llmbroker.models import LLMConfig
 
 
@@ -33,30 +35,22 @@ class RoutedStream:
         ring: KeyRing,
         messages: list[dict],
         receipt: CallReceipt,
+        options: CallOptions,
         *,
-        preset: str,
-        operation: str | None,
-        trace_id: str | None,
-        wait: float | None,
-        fastest_of: int | None,
-        parallel_recovery: bool,
-        response_format: dict | None,
         stream_selection_window: float,
         on_exhausted: Callable[[NoLLMAvailableError], Awaitable[bool]] | None,
+        provision: Callable[[], Awaitable[None]] | None,
+        on_close: Callable[["RoutedStream"], None] | None,
     ) -> None:
         self._backend = backend
         self._ring = ring
         self._messages = messages
         self._receipt = receipt
-        self._preset = preset
-        self._operation = operation
-        self._trace_id = trace_id
-        self._wait = wait
-        self._fastest_of = fastest_of
-        self._parallel_recovery = parallel_recovery
-        self._response_format = response_format
+        self._options = options
         self._window = stream_selection_window
         self._on_exhausted = on_exhausted
+        self._provision = provision
+        self._on_close = on_close
         self._call: RouteCall | None = None
         self._race: StreamRace | None = None
         self._budget: StreamBudget | None = None
@@ -74,6 +68,11 @@ class RoutedStream:
         self._opening_order = 0
         self._wave = -1
         self._wave_width: dict[int, int] = {}
+
+    @property
+    def closed(self) -> bool:
+        """Whether the stream is over: closed, or ended by a fault."""
+        return self._closed
 
     def __aiter__(self) -> "RoutedStream":
         return self
@@ -109,10 +108,10 @@ class RoutedStream:
     async def another(self) -> AsyncResult | None:
         if self._closed:
             raise RuntimeError("the stream is closed")
-        if not self._initial_complete:
-            raise RuntimeError("another answer requires a complete initial answer")
         if self._active is not None:
             raise RuntimeError("the stream already has an active pull or continuation")
+        if not self._initial_complete:
+            raise RuntimeError("another answer requires a complete initial answer")
         if self._terminal:
             return None
         task = asyncio.create_task(self._next_answer())
@@ -142,27 +141,24 @@ class RoutedStream:
 
     def _start(self) -> None:
         now = time.monotonic()
-        self._queue_deadline = None if self._wait is None else now + self._wait
-        answer_deadline = self._queue_deadline if self._wait else None
+        wait = self._options.wait
+        self._queue_deadline = None if wait is None else now + wait
+        answer_deadline = self._queue_deadline if wait else None
         self._budget = StreamBudget(answer_deadline)
-        attempt = partial(
+        run = partial(
             stream_attempt,
-            self._backend,
+            http=self._backend.http,
             messages=self._messages,
-            response_format=self._response_format,
+            response_format=self._options.response_format,
             budget=self._budget,
         )
         self._call = RouteCall(
-            attempt=attempt,
+            run=run,
             ring=self._ring,
-            operation=self._operation,
-            preset=self._preset,
-            trace_id=self._trace_id,
+            options=self._options,
             answer_deadline=answer_deadline,
-            width=self._fastest_of if self._fastest_of is not None and self._fastest_of > 1 else 1,
-            recovery_width=2 if self._parallel_recovery else 1,
         )
-        self._race = StreamRace(lanes=[], width=self._call.width)
+        self._race = StreamRace(lanes=[], width=self._options.width)
         self._eligible_names.update(self._backend.configs())
 
     @property
@@ -174,8 +170,10 @@ class RoutedStream:
         return cast(StreamRace, self._race)
 
     async def _initial_deltas(self) -> AsyncGenerator[str, None]:
+        if self._provision is not None:
+            await self._provision()
         self._start()
-        if self._fastest_of is not None and self._fastest_of > 1:
+        if self._options.width > 1:
             async for delta in self._explicit_initial():
                 yield delta
             return
@@ -205,11 +203,14 @@ class RoutedStream:
                     continue
                 raise
 
-    async def _reported(self, exc: NoLLMAvailableError) -> NoLLMAvailableError:
+    async def _reported(
+        self,
+        exc: NoLLMAvailableError | ProviderError,
+    ) -> NoLLMAvailableError | ProviderError:
         """What an initial acquisition raises. Where the candidates it may not reopen
         come back by themselves, that is the pool being busy and not a fault nothing
         resolves, so it is reported as a routed call reports the same pool state."""
-        if exc.reason != "excluded":
+        if isinstance(exc, ProviderError) or exc.reason != "excluded":
             return exc
         retry_at = await self._retry_at()
         if retry_at is None:
@@ -240,13 +241,13 @@ class RoutedStream:
         race = self._current_race
         if new_wave:
             self._wave += 1
-            self._wave_width[self._wave] = max(call.width, len(configs))
+            self._wave_width[self._wave] = max(call.options.width, len(configs))
         for config in configs:
-            outcome = Outcome()
+            attempt = self._backend.attempt(call, config)
             lane = StreamLane(
                 config=config,
-                outcome=outcome,
-                produced=self._backend.produce(call, config, outcome),
+                outcome=attempt.outcome,
+                produced=call.run(attempt),
                 opening_order=self._opening_order,
                 hold_first=hold_first,
                 wave=self._wave,
@@ -281,7 +282,7 @@ class RoutedStream:
         for lane in self._current_race.lanes:
             if lane.finished and not lane.absorbed and lane.outcome.completed_at is None:
                 lane.absorbed = True
-                call.absorb(lane)
+                call.absorb(lane.config, lane.outcome)
 
     async def _pause(self) -> None:
         await self._current_race.wake.wait()
@@ -331,7 +332,7 @@ class RoutedStream:
                     await self._raise_expired()
                 try:
                     self._open(await self._acquire(initial=True), hold_first=True, new_wave=True)
-                except NoLLMAvailableError as exc:
+                except (NoLLMAvailableError, ProviderError) as exc:
                     self._raise_initial_fault(await self._reported(exc))
             selected = self._first_delta()
             if selected is None:
@@ -388,7 +389,7 @@ class RoutedStream:
                     await self._raise_expired()
                 try:
                     self._open(await self._acquire(initial=True), hold_first=False, new_wave=True)
-                except NoLLMAvailableError as exc:
+                except (NoLLMAvailableError, ProviderError) as exc:
                     self._raise_initial_fault(await self._reported(exc))
                 race.deadline = time.monotonic() + self._window
                 if self._current_call.answer_deadline is not None:
@@ -429,7 +430,7 @@ class RoutedStream:
             for lane in race.lanes
             if lane.wave == wave
         )
-        target = max(self._wave_width.get(wave, call.width) - delivered, 0)
+        target = max(self._wave_width.get(wave, call.options.width) - delivered, 0)
         needed = target - pending
         configs = await self._backend.untried(
             call,
@@ -444,7 +445,7 @@ class RoutedStream:
         self._authoritative = winner
         self._initial_complete = True
         self._current_race.done = True
-        self._backend.publish(self._receipt, winner)
+        publish(self._receipt, winner)
         if winner.outcome.receipt.call_id is not None:
             self._delivered.add(winner.outcome.receipt.call_id)
 
@@ -497,8 +498,6 @@ class RoutedStream:
             try:
                 configs = await self._acquire(initial=False)
             except NoLLMAvailableError:
-                if call.last_client_error is not None:
-                    raise call.last_client_error from None
                 if unexpected is not None:
                     raise unexpected from None
                 self._terminal = True
@@ -524,7 +523,7 @@ class RoutedStream:
             ),
         )
 
-    def _raise_initial_fault(self, fallback: NoLLMAvailableError) -> NoReturn:
+    def _raise_initial_fault(self, fallback: NoLLMAvailableError | ProviderError) -> NoReturn:
         exposed = self._current_race.exposed
         if exposed is not None and isinstance(exposed.failure, Exception):
             raise exposed.failure
@@ -537,6 +536,13 @@ class RoutedStream:
         raise fallback
 
     async def _close(self) -> None:
+        try:
+            await self._settle()
+        finally:
+            if self._on_close is not None:
+                self._on_close(self)
+
+    async def _settle(self) -> None:
         active = self._active
         if active is not None and not active.done():
             active.cancel()
@@ -561,12 +567,17 @@ class RoutedStream:
                 else:
                     lane.outcome.superseded = True
                 self._backend.cancel(lane)
-            stops.append(self._backend.stop(lane))
+            stops.append(self._retire(lane))
         if stops:
             await asyncio.gather(*stops, return_exceptions=True)
         await self._backend.settled(self._current_call)
         if not self._initial_complete and settled is not None:
-            self._backend.publish(self._receipt, settled)
+            publish(self._receipt, settled)
         self._race = None
         self._authoritative = None
         self._initial = None
+
+    async def _retire(self, lane: StreamLane) -> None:
+        """Wait a lane out, then close the deltas its reader may have been holding back."""
+        await self._backend.stop(lane)
+        await lane.produced.aclose()

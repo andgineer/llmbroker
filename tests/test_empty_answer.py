@@ -8,6 +8,7 @@ import httpx
 import pytest
 from support import make_ring
 
+from llmbroker.broker.options import CallOptions
 from llmbroker.broker.pool import LLMPool
 from llmbroker.broker.result import CallReceipt
 from llmbroker.broker.router import Router
@@ -72,10 +73,7 @@ def _stream_response(content: bytes) -> httpx.Response:
 
 async def _drain(router: Router, **kwargs) -> list[str]:
     routed = router.stream(
-        make_ring(),
-        [{"role": "user", "content": "hi"}],
-        CallReceipt(),
-        **kwargs,
+        make_ring(), [{"role": "user", "content": "hi"}], CallReceipt(), CallOptions(**kwargs)
     )
     async with aclosing(routed) as deltas:
         return [d async for d in deltas]
@@ -99,7 +97,7 @@ def test_an_empty_completion_fails_over_to_the_next_candidate():
     async def run():
         router = await _router(store, "a", "b")
         _mount(router, handler)
-        return await router.chat(make_ring(), [{"role": "user", "content": "hi"}])
+        return await router.chat(make_ring(), [{"role": "user", "content": "hi"}], CallOptions())
 
     result = asyncio.run(run())
     assert (result.text, result.llm_name) == ("ok", "b")
@@ -118,7 +116,7 @@ def test_an_empty_completion_is_journaled_as_a_failure():
     async def run():
         router = await _router(store, "a", "b")
         _mount(router, handler)
-        await router.chat(make_ring(), [{"role": "user", "content": "hi"}])
+        await router.chat(make_ring(), [{"role": "user", "content": "hi"}], CallOptions())
 
     asyncio.run(run())
     assert [(c.llm_name, c.status) for c in store.calls] == [
@@ -140,9 +138,7 @@ def test_a_reply_carrying_only_tool_calls_is_an_answer():
         router = await _router(store, "a")
         _mount(router, handler)
         return await router.chat(
-            make_ring(),
-            [{"role": "user", "content": "hi"}],
-            tools=_TOOLS,
+            make_ring(), [{"role": "user", "content": "hi"}], CallOptions(), tools=_TOOLS
         )
 
     result = asyncio.run(run())
@@ -159,7 +155,7 @@ def test_the_last_candidate_returning_empty_raises_rather_than_answering():
         router = await _router(store, "a")
         _mount(router, lambda _r: httpx.Response(200, json=_completion("")))
         with pytest.raises(NoLLMAvailableError) as exc_info:
-            await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=0)
+            await router.chat(make_ring(), [{"role": "user", "content": "hi"}], CallOptions(wait=0))
         return exc_info.value
 
     assert asyncio.run(run()).reason == "timeout"
@@ -179,7 +175,7 @@ def test_an_empty_answer_cools_the_model_like_any_malformed_response():
         router = await _router(store, "a", "b")
         _mount(router, handler)
         with pytest.raises(NoLLMAvailableError):
-            await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=0)
+            await router.chat(make_ring(), [{"role": "user", "content": "hi"}], CallOptions(wait=0))
         return router._pool
 
     pool = asyncio.run(run())

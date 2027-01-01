@@ -26,7 +26,11 @@ declaration and a bare `import llmbroker` never pulls a driver in.
 
 Internally each SQL/document backend is one storage driver behind one shared
 port implementation, written once against the driver protocol — so **adding a DB
-backend is one new driver file and no edit to the ports**. A custom backend
+backend is one new driver file and no edit to the ports**. The SQL text is
+written once too: a driver for a SQL database supplies its dialect — what the
+column types, parameter placeholders and JSON cast look like there — to the
+shared renderer, and keeps connections, transactions, value encoding, locking
+and schema creation to itself. A custom backend
 outside the package implements either one driver, to reuse the shared ports, or
 a full port protocol directly.
 

@@ -13,6 +13,7 @@ from support import CLOCK_SLACK, make_ring
 from llmbroker.broker import verdict as verdict_module
 from llmbroker.broker.broker import AsyncBroker
 from llmbroker.broker.llms import AsyncLLMs
+from llmbroker.broker.options import CallOptions
 from llmbroker.broker.pool import LLMPool
 from llmbroker.broker.result import CallReceipt
 from llmbroker.broker.router import Router
@@ -66,7 +67,9 @@ def _mount(router: Router, handler) -> None:
 
 def _stream(router: Router, **kwargs):
     """One routed stream over a throwaway receipt, for tests reading only the deltas."""
-    return router.stream(make_ring(), [{"role": "user", "content": "hi"}], CallReceipt(), **kwargs)
+    return router.stream(
+        make_ring(), [{"role": "user", "content": "hi"}], CallReceipt(), CallOptions(**kwargs)
+    )
 
 
 async def _drain(router: Router, **kwargs) -> list[str]:
@@ -383,7 +386,9 @@ def test_ask_and_stream_report_the_same_pool_state_and_neither_waits_past_its_bu
         started = time.monotonic()
         with pytest.raises(NoLLMAvailableError) as excinfo:
             if surface == "ask":
-                await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=2.0)
+                await router.chat(
+                    make_ring(), [{"role": "user", "content": "hi"}], CallOptions(wait=2.0)
+                )
             else:
                 await _drain(router, wait=2.0)
         return excinfo.value, time.monotonic() - started
@@ -413,7 +418,9 @@ def test_only_ask_waits_for_a_cooldown_that_ends_inside_its_budget():
         _mount(router, lambda _r: replies.pop(0))
         started = time.monotonic()
         if surface == "ask":
-            reply = await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=5.0)
+            reply = await router.chat(
+                make_ring(), [{"role": "user", "content": "hi"}], CallOptions(wait=5.0)
+            )
             return reply.text, time.monotonic() - started
         with pytest.raises(NoLLMAvailableError) as excinfo:
             await _drain(router, wait=5.0)
@@ -527,6 +534,116 @@ def test_sse_framed_error_payload_cools_down_and_fails_over():
     assert pool.state("a").phase is LifecyclePhase.COOLING
 
 
+_REPORTED = b'data: {"error": {"message": "upstream overloaded"}}\n\n'
+
+
+@pytest.mark.parametrize(
+    "prelude",
+    [b"", b'data: {"choices": [{"delta": {"role": "assistant"}}]}\n\n'],
+    ids=["alone", "after-an-empty-chunk"],
+)
+def test_an_error_reported_before_any_text_fails_over(prelude):
+    store = _RecordingStore()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = prelude + _REPORTED + _sse("late") if request.url.host == "a" else _sse("ok")
+        return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
+
+    async def run():
+        pool = await _pool(_cfg("a", "a"), _cfg("b", "b"))
+        router = Router(pool, store)
+        _mount(router, handler)
+        return await _drain(router), pool
+
+    deltas, pool = asyncio.run(run())
+    assert deltas == ["ok"]
+    assert [(c.llm_name, c.status) for c in store.calls] == [
+        ("a", CallStatus.ERROR),
+        ("b", CallStatus.OK),
+    ]
+    assert "upstream overloaded" in (store.calls[0].error_detail or "")
+    assert pool.state("a").phase is LifecyclePhase.COOLING
+
+
+def test_an_error_reported_after_text_interrupts_the_stream():
+    store = _RecordingStore()
+
+    async def run():
+        pool = await _pool(_cfg("a", "a"), _cfg("b", "b"))
+        router = Router(pool, store)
+        text = b'data: {"choices": [{"delta": {"content": "par"}}]}\n\n'
+        _mount(
+            router,
+            lambda _r: httpx.Response(
+                200,
+                content=text + _REPORTED + b"data: [DONE]\n\n",
+                headers={"content-type": "text/event-stream"},
+            ),
+        )
+        seen: list[str] = []
+        with pytest.raises(StreamInterruptedError):
+            async for delta in _stream(router):
+                seen.append(delta)
+        return seen, pool
+
+    seen, pool = asyncio.run(run())
+    assert seen == ["par"]
+    assert [(c.llm_name, c.status) for c in store.calls] == [("a", CallStatus.ERROR)]
+    assert pool.state("a").phase is LifecyclePhase.COOLING
+    assert pool._slots["a"].in_flight == 0
+
+
+def test_a_null_error_and_unrelated_metadata_are_not_a_failure():
+    store = _RecordingStore()
+    body = (
+        b'data: {"error": null, "choices": [{"delta": {"content": "Hel"}}]}\n\n'
+        b'data: {"x_info": {"error": "none"}, "choices": [{"delta": {"content": "lo"}}]}\n\n'
+        b"data: [DONE]\n\n"
+    )
+
+    async def run():
+        router = Router(await _pool(_cfg("a", "a")), store)
+        _mount(
+            router,
+            lambda _r: httpx.Response(
+                200, content=body, headers={"content-type": "text/event-stream"}
+            ),
+        )
+        return await _drain(router)
+
+    assert asyncio.run(run()) == ["Hel", "lo"]
+    assert [c.status for c in store.calls] == [CallStatus.OK]
+
+
+def test_a_stream_whose_body_is_corrupt_fails_over():
+    store = _RecordingStore()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        headers = {"content-type": "text/event-stream"}
+        if request.url.host == "a":
+            return httpx.Response(
+                200,
+                headers={**headers, "Content-Encoding": "gzip"},
+                stream=httpx.ByteStream(b"not gzip"),
+            )
+        return httpx.Response(200, content=_sse("ok"), headers=headers)
+
+    async def run():
+        pool = await _pool(_cfg("a", "a"), _cfg("b", "b"))
+        router = Router(pool, store)
+        _mount(router, handler)
+        return await _drain(router), pool
+
+    deltas, pool = asyncio.run(run())
+    assert deltas == ["ok"]
+    assert [(c.llm_name, c.status) for c in store.calls] == [
+        ("a", CallStatus.ERROR),
+        ("b", CallStatus.OK),
+    ]
+    assert pool.state("a").phase is LifecyclePhase.COOLING
+    assert pool._slots["a"].in_flight == 0
+
+
 def test_garbage_200_reads_the_same_from_the_router_and_the_direct_client(monkeypatch):
     """One reader decides what makes a body a chat-completion stream, so the pooled
     path raises byte-identically to the direct client — rendered message as well as
@@ -540,7 +657,7 @@ def test_garbage_200_reads_the_same_from_the_router_and_the_direct_client(monkey
         routed.append(exc)
         return real_classify(exc, budget_bound=budget_bound)
 
-    monkeypatch.setattr(verdict_module, "classify", spy)
+    monkeypatch.setattr("llmbroker.broker.streaming.classify", spy)
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "a":
@@ -569,7 +686,7 @@ def test_garbage_200_reads_the_same_from_the_router_and_the_direct_client(monkey
         return exc_info.value
 
     err = asyncio.run(run())
-    assert "no chat-completion chunks decoded" in (err.detail or "")
+    assert "upstream rate limit" in (err.detail or "")
     assert store.calls[0].error_detail == err.detail
     (routed_err,) = routed
     assert str(routed_err) == str(err)
@@ -1451,7 +1568,7 @@ def test_the_selection_window_survives_the_post_exhaustion_retry():
         def __init__(self) -> None:
             self.windows: list[float] = []
 
-        def stream(self, _ring, _messages, receipt, **kwargs):
+        def stream(self, _ring, _messages, receipt, _options, **kwargs):
             self.windows.append(kwargs["stream_selection_window"])
 
             async def deltas():
@@ -1712,5 +1829,202 @@ def test_broker_close_cancels_lazy_stream_provisioning(tmp_path, monkeypatch):
         assert stopped.is_set()
         assert not broker._streams
         assert broker._router._http_client is None
+
+    asyncio.run(run())
+
+
+class _Silent:
+    """A provider where ``a`` answers at once if told to, and everything else blocks."""
+
+    def __init__(self, *answering: str) -> None:
+        self._answering = answering
+        self.opened = asyncio.Event()
+        self.closes = 0
+
+    async def _body(self):
+        self.opened.set()
+        try:
+            await asyncio.Event().wait()
+            yield b""  # pragma: no cover
+        finally:
+            self.closes += 1
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        content = _sse("first") if request.url.host in self._answering else self._body()
+        return httpx.Response(200, content=content, headers={"content-type": "text/event-stream"})
+
+
+async def _finished(*tasks: asyncio.Task) -> None:
+    """Every task ends by itself: a deadlock fails here instead of hanging the run."""
+    _, pending = await asyncio.wait(tasks, timeout=2)
+    assert not pending
+
+
+@pytest.mark.parametrize("closer", ["handle", "broker"])
+@pytest.mark.parametrize("continuation", [False, True], ids=["pull", "another"])
+def test_closing_a_stream_its_reader_holds_in_a_context_ends_both(tmp_path, closer, continuation):
+    async def run():
+        provider = _Silent("a") if continuation else _Silent()
+        broker = await _streaming_broker(tmp_path, provider, "a", "b")
+        stream = broker.stream("hi", parallel_recovery=False)
+
+        async def read():
+            async with stream:
+                if continuation:
+                    assert [delta async for delta in stream] == ["first"]
+                    await stream.another()
+                else:
+                    await anext(stream)
+
+        reading = asyncio.create_task(read())
+        await asyncio.wait_for(provider.opened.wait(), timeout=1)
+        closing = asyncio.create_task((stream if closer == "handle" else broker).aclose())
+        await _finished(reading, closing)
+        assert closing.exception() is None
+        assert reading.cancelled()
+        assert stream.closed
+        assert provider.closes == 1
+        assert not broker._streams
+        assert all(slot.in_flight == 0 for slot in broker._pool._slots.values())
+        await stream.aclose()
+        await broker.aclose()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("closer", ["handle", "broker"])
+def test_closing_during_provisioning_ends_a_reader_in_a_context(tmp_path, monkeypatch, closer):
+    async def run():
+        starting = asyncio.Event()
+        broker = AsyncBroker(home=tmp_path, sync=None)
+
+        async def ensure_pool():
+            starting.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(broker, "ensure_pool", ensure_pool)
+        stream = broker.for_scope("alice").stream("hi")
+
+        async def read():
+            async with stream:
+                await anext(stream)
+
+        reading = asyncio.create_task(read())
+        await asyncio.wait_for(starting.wait(), timeout=1)
+        for second in (anext(stream), stream.another()):
+            with pytest.raises(RuntimeError, match="already has an active pull"):
+                await second
+        closing = asyncio.create_task((stream if closer == "handle" else broker).aclose())
+        await _finished(reading, closing)
+        assert closing.exception() is None
+        assert reading.cancelled()
+        assert not broker._streams
+        with pytest.raises(StopAsyncIteration):
+            await anext(stream)
+        assert broker._router._http_client is None
+        await broker.aclose()
+
+    asyncio.run(run())
+
+
+def test_a_cancelled_stream_closer_leaves_the_settlement_to_the_next_one(tmp_path):
+    """The broker keeps the stream until it has settled, whoever stopped waiting."""
+
+    async def run():
+        writing, release_write = asyncio.Event(), asyncio.Event()
+
+        class Store:
+            rows = 0
+
+            async def record(self, call):
+                writing.set()
+                await release_write.wait()
+                self.rows += 1
+
+            async def record_quality(self, call_id, score, *, scope=None):
+                pass
+
+        store = Store()
+        broker = await _streaming_broker(tmp_path, _ok_sse("one", "two"), "a", store=store)
+        stream = broker.stream("hi")
+        assert await anext(stream) == "one"
+        closing = asyncio.create_task(stream.aclose())
+        await asyncio.wait_for(writing.wait(), timeout=1)
+        closing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await closing
+        assert stream.closed
+        assert len(broker._streams) == 1
+        again = [asyncio.create_task(c.aclose()) for c in (stream, broker)]
+        await asyncio.sleep(0)
+        assert not any(task.done() for task in again)
+        release_write.set()
+        await _finished(*again)
+        assert [task.exception() for task in again] == [None, None]
+        assert store.rows == 1
+        assert not broker._streams
+
+    asyncio.run(run())
+
+
+def test_a_stream_that_failed_to_settle_is_still_let_go(tmp_path, monkeypatch):
+    async def run():
+        broker = await _streaming_broker(tmp_path, _ok_sse("one", "two"), "a")
+
+        async def broken(_call):
+            raise OSError("settlement failed")
+
+        monkeypatch.setattr(broker._router, "_settled", broken)
+        stream = broker.stream("hi")
+        assert await anext(stream) == "one"
+        with pytest.raises(OSError, match="settlement failed"):
+            await stream.aclose()
+        assert stream.closed
+        assert not broker._streams
+        await broker.aclose()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"fastest_of": 0}, {"parallel_recovery": 1}, {"stream_selection_window": -1}],
+    ids=lambda options: next(iter(options)),
+)
+def test_invalid_racing_options_are_refused_where_the_stream_is_made(tmp_path, options):
+    async def run():
+        async with AsyncBroker(home=tmp_path, sync=None) as broker:
+            with pytest.raises(ValueError, match=next(iter(options))):
+                broker.stream("hi", **options)
+            assert not broker._streams
+            assert broker._provisioned is False
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("fault", ["provisioning", "pool"])
+def test_a_failed_start_closes_the_stream_and_the_broker_lets_it_go(tmp_path, monkeypatch, fault):
+    async def run():
+        broker = await _streaming_broker(tmp_path, lambda _request: httpx.Response(500), "a")
+        provisions = []
+
+        async def ensure_pool():
+            provisions.append(1)
+            if fault == "provisioning":
+                raise OSError("registry is unreachable")
+
+        monkeypatch.setattr(broker, "ensure_pool", ensure_pool)
+        stream = broker.for_scope("alice").stream("hi")
+        with pytest.raises(OSError if fault == "provisioning" else NoLLMAvailableError):
+            await anext(stream)
+        assert stream.closed
+        assert not broker._streams
+        with pytest.raises(StopAsyncIteration):
+            await anext(stream)
+        with pytest.raises(RuntimeError, match="the stream is closed"):
+            await stream.another()
+        assert provisions == [1]
+        await stream.aclose()
+        await broker.aclose()
 
     asyncio.run(run())

@@ -60,7 +60,7 @@ async def test_a_rejection_outlives_a_rebuild_that_finds_the_same_value():
     ring = KeyRing(DictSecrets({"K": "dead"}))
     assert await ring.payable(["K"]) == frozenset({"K"})
 
-    ring.forget("K")
+    ring.forget("K", "dead")
     assert await ring.payable(["K"]) == frozenset()
 
     await ring.refresh(None)
@@ -73,7 +73,7 @@ async def test_a_rejection_clears_once_the_value_behind_it_changes():
     secrets = DictSecrets({"K": "dead"})
     ring = KeyRing(secrets)
     await ring.payable(["K"])
-    ring.forget("K")
+    ring.forget("K", "dead")
 
     secrets._mapping["K"] = "fresh"
     await ring.refresh(None)
@@ -103,13 +103,13 @@ async def test_a_key_rejected_while_a_refresh_reads_stays_rejected():
     secrets = _HeldRead({"A": "a", "B": "b"}, "A")
     ring = KeyRing(secrets)
     await ring.payable(["A", "B"])
-    ring.forget("A")
+    ring.forget("A", "a")
 
     secrets.armed = True
     refresh = asyncio.create_task(ring.refresh(None))
     await secrets.inside.wait()
     assert await ring.resolve("B") == "b"
-    ring.forget("B")
+    ring.forget("B", "b")
     secrets.go.set()
     await refresh
 
@@ -122,7 +122,7 @@ async def test_a_refresh_does_not_clear_a_newer_rejection_of_the_same_ref():
     secrets = _HeldRead({"K": "dead"}, "K")
     ring = KeyRing(secrets)
     await ring.payable(["K"])
-    ring.forget("K")
+    ring.forget("K", "dead")
 
     secrets._mapping["K"] = "dead-too"
     secrets.armed = True
@@ -130,7 +130,7 @@ async def test_a_refresh_does_not_clear_a_newer_rejection_of_the_same_ref():
     await secrets.inside.wait()
     await ring.refresh(None)
     assert await ring.resolve("K") == "dead-too"
-    ring.forget("K")
+    ring.forget("K", "dead-too")
     secrets.go.set()
     await slow
 
@@ -147,7 +147,7 @@ async def test_a_rejection_lands_in_the_ring_that_handed_the_value_over():
     assert await alice.resolve("K") == "shared"
     assert await bob.resolve("K") == "bob-own"
 
-    alice.forget("K")
+    alice.forget("K", "shared")
 
     assert await alice.resolve("K") is None
     assert await shared.resolve("K") is None
@@ -162,7 +162,7 @@ async def test_a_callers_own_dead_key_does_not_fall_through_to_the_shared_one():
     alice = KeyRing(secrets, scope="alice", shared=shared)
     assert await alice.resolve("K") == "alice-own"
 
-    alice.forget("K")
+    alice.forget("K", "alice-own")
 
     assert await alice.resolve("K") is None
     assert await shared.resolve("K") == "shared"

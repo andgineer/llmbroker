@@ -134,5 +134,5 @@ async def test_a_verdict_survives_the_entry_leaving_and_coming_back(tmp_path, mo
         assert broker._pool.is_disabled("p1")
 
         await broker.enable_llm("p1")
-        picked = await broker._pool.acquire(0, payable=broker._catalog.payable)
+        picked = await broker._pool.acquire(0, payable=broker._catalog.health.payable)
         assert picked.name == "p1"

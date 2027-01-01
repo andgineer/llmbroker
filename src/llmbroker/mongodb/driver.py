@@ -10,8 +10,7 @@ from datetime import UTC, datetime
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 
 from llmbroker.backends.driver import Key, Row
-from llmbroker.backends.spec import SCHEMA_VERSION, TABLES, TableSpec
-from llmbroker.exceptions import SchemaVersionError
+from llmbroker.backends.spec import SCHEMA_VERSION, TABLES, TableSpec, check_schema_version
 from llmbroker.journal_policy import KIND_CALL, KIND_QUALITY
 
 
@@ -64,14 +63,7 @@ class MongoDriver:
                 return
             version_doc = await self._db["llmbroker_schema_version"].find_one({})
             current = int(version_doc["version"]) if version_doc else 0
-            if current not in (0, SCHEMA_VERSION):
-                raise SchemaVersionError(
-                    f"llmbroker schema version {current} found, this release expects"
-                    f" {SCHEMA_VERSION} — drop the llmbroker_* collections and restart"
-                    " (export registry/secrets/calls first if you need them)",
-                    found=current,
-                    expected=SCHEMA_VERSION,
-                )
+            check_schema_version(current, "collections")
             for spec in TABLES.values():
                 if spec.key:
                     await self._db[spec.name].create_index(

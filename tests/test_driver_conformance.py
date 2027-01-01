@@ -308,6 +308,29 @@ async def test_journal_view_combines_since_with_match(driver):
     assert [r["id"] for r in rows] == ["new-alice"]
 
 
+async def test_journal_view_combines_null_and_valued_filters_with_since(driver):
+    """Every filter keeps its own value when one of them, the null one, binds none."""
+    base = datetime(2030, 1, 1, tzinfo=UTC)
+    newer = base + timedelta(days=2)
+    wanted = {"operation": "op", "trace_id": "t"}
+    rows = {
+        "hit": (newer, None, wanted),
+        "scoped": (newer, "bob", wanted),
+        "other-operation": (newer, None, {**wanted, "operation": "other"}),
+        "other-trace": (newer, None, {**wanted, "trace_id": "other"}),
+        "old": (base, None, wanted),
+    }
+    for id_, (called_at, scope, fields) in rows.items():
+        row = _call_row(id_, llm_name="x", called_at=called_at, scope=scope)
+        await driver.append("calls", {**row, **fields})
+    found = await driver.journal_view(
+        10,
+        match={"operation": "op", "scope": None, "trace_id": "t"},
+        since=base + timedelta(days=1),
+    )
+    assert [r["id"] for r in found] == ["hit"]
+
+
 async def test_journal_round_trips_the_missed_budget(driver):
     """The bound the pool orders by is a stored column, not prose parsed back out
     of an error message."""

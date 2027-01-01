@@ -22,6 +22,7 @@ from llmbroker import chat
 from llmbroker.broker import learning as learning_module
 from llmbroker.broker import pool as pool_module
 from llmbroker.broker.learning import Learner, budget_bounds_from_calls
+from llmbroker.broker.options import CallOptions
 from llmbroker.broker.pool import LLMPool
 from llmbroker.broker.router import Router
 from llmbroker.exceptions import NoLLMAvailableError
@@ -84,7 +85,9 @@ def _provider(hangs: set[str]):
 
 
 async def _ask(router: Router, **kwargs):
-    return await router.chat(make_ring(), [{"role": "user", "content": "hi"}], **kwargs)
+    return await router.chat(
+        make_ring(), [{"role": "user", "content": "hi"}], CallOptions(**kwargs)
+    )
 
 
 _LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
@@ -525,10 +528,14 @@ def test_the_bound_applies_with_no_optimizer_and_no_learner():
         hangs = {"a"}
         with patch(_PATCH, new=_provider(hangs)):
             with pytest.raises(NoLLMAvailableError):
-                await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=0.2)
+                await router.chat(
+                    make_ring(), [{"role": "user", "content": "hi"}], CallOptions(wait=0.2)
+                )
             _uncool(pool, "a")
             hangs.clear()
-            result = await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=0.2)
+            result = await router.chat(
+                make_ring(), [{"role": "user", "content": "hi"}], CallOptions(wait=0.2)
+            )
 
         assert result.llm_name == "b"
         await router.aclose()

@@ -333,6 +333,21 @@ nothing about availability — so the call fails over, excludes the offender for
 that call only, and the caller gets the provider's own actionable error rather
 than a generic "no model available".
 
+### a-cooldown-is-never-zero
+
+A failure that cools a model withdraws it for at least a short minimum time, even
+where the provider says to retry at once.
+
+**Blocks:** taking a zero or past `Retry-After` literally; remembering per call which
+models asked for an immediate retry and skipping them for the rest of that call.
+**Why:** backoff multiplies, so a zero delay stays zero however long the streak is,
+and one call can hammer the provider in a tight loop. A minimum lets the existing
+cooldown and backoff do their work. Tracking exclusions per call adds state to every
+route, refill and race to save a wait nobody notices
+([`size-is-part-of-the-mission`](#size-is-part-of-the-mission)).
+**Accepted cost:** a provider that would have answered an immediate retry is skipped
+for that minimum by every caller in the process.
+
 ### one-error-with-a-reason
 
 "No model available" is one exception class carrying a machine-readable reason
@@ -574,7 +589,8 @@ each backend performs natively. The line that does work is whether two correct
 backends could answer differently: a projection cannot be disagreed about, a
 threshold or a window can, so those stay in the core. The one declarative table
 description stays the only statement of the schema, but the fold's query names its
-columns in each driver, so renaming one is an edit there as well — and that
+columns too, once in the shared SQL renderer and once in each driver that is not
+SQL, so renaming one is an edit there as well — and that
 description refuses to load when the two disagree, because the divergence is
 otherwise per-backend and partly silent: SQL fails on the missing name while a
 document store keeps answering off the old one.
@@ -1094,6 +1110,19 @@ to, and both are properties of the caller rather than of the installation. Passi
 `scope` per call instead would put a key resolution in the middle of every call
 signature and leave the pool unable to tell whose key it is holding.
 **Accepted cost:** two objects where hosts previously had one.
+
+### one-signature-per-public-call
+
+A broker and a caller offer the same calls, so each call is written once in a typed
+base they share: one for async, one for sync.
+
+**Blocks:** a broker method that repeats the caller's signature only to forward it;
+forwarding through `__getattr__` or `**kwargs`; generating the sync classes.
+**Why:** copied option lists have to be edited together, and a missed one silently drops
+an option. Dynamic forwarding and generated code remove the copies but cost the host its
+autocomplete, its type check or a readable source.
+**Accepted cost:** async and sync each keep their own signature, because their return
+types differ.
 
 ### entering-a-broker-provisions-nothing
 

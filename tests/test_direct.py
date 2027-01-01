@@ -7,6 +7,7 @@ import json
 import httpx
 import pytest
 
+from llmbroker.chat import NO_DELTA
 from llmbroker.direct import AsyncDirectClient, DirectClient, DirectResult
 from llmbroker.exceptions import (
     AuthError,
@@ -239,75 +240,6 @@ def test_async_stream_sets_stream_flag():
     assert seen["body"]["stream"] is True
 
 
-def test_async_stream_error_status_raises_before_yield():
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(403, json={"error": "forbidden"})
-
-    async def run():
-        client = _async_client(handler)
-        with pytest.raises(AuthError) as exc_info:
-            _ = [d async for d in client.stream("hi")]
-        await client.aclose()
-        return exc_info.value
-
-    err = asyncio.run(run())
-    assert err.status == 403
-
-
-@pytest.mark.parametrize(
-    ("body", "content_type"),
-    [
-        (b"<html><body>502 from your proxy</body></html>", "text/html"),
-        (b'{"choices": [{"message": {"content": "hi"}}]}', "application/json"),
-        (
-            b'data: {"error": {"message": "upstream rate limit"}}\n\ndata: [DONE]\n\n',
-            "text/event-stream",
-        ),
-    ],
-)
-def test_async_stream_garbage_200_raises_instead_of_yielding_nothing(body, content_type):
-    """A proxy error page, a provider ignoring `stream`, an SSE-framed error payload:
-    `ask` raises on all three, so a stream must not hand back a silent empty answer."""
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=body, headers={"content-type": content_type})
-
-    async def run():
-        client = _async_client(handler)
-        with pytest.raises(InvalidProviderResponseError) as exc_info:
-            _ = [d async for d in client.stream("hi")]
-        await client.aclose()
-        return exc_info.value
-
-    err = asyncio.run(run())
-    assert err.model == "m"
-    assert "no chat-completion chunks decoded" in (err.detail or "")
-
-
-def test_async_stream_on_an_empty_completion_raises_rather_than_ending_silently():
-    """A well-formed stream carrying no delta is no answer, and direct has nothing to
-    fail over to — so it raises, diagnosed apart from a body that is not a stream."""
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            content=b'data: {"choices": [{"delta": {}, "finish_reason": "stop"}]}\n\n'
-            b"data: [DONE]\n\n",
-            headers={"content-type": "text/event-stream"},
-        )
-
-    async def run():
-        client = _async_client(handler)
-        with pytest.raises(InvalidProviderResponseError) as exc_info:
-            _ = [d async for d in client.stream("hi")]
-        await client.aclose()
-        return exc_info.value
-
-    err = asyncio.run(run())
-    assert err.model == "m"
-    assert "no chat-completion chunks decoded" not in (err.detail or "")
-
-
 # --------------------------------------------------------------------------- #
 # sync ask
 # --------------------------------------------------------------------------- #
@@ -357,94 +289,6 @@ def test_sync_stream_yields_deltas_and_forwards_params():
     assert seen["body"]["temperature"] == 0.5
     assert seen["body"]["stream"] is True
     assert seen["body"]["stream_options"] == {"include_usage": True}
-
-
-@pytest.mark.parametrize(
-    ("status", "headers", "error"),
-    [
-        (401, {}, AuthError),
-        (429, {"Retry-After": "7"}, RateLimitError),
-        (500, {}, ProviderError),
-    ],
-)
-def test_sync_stream_error_status_raises_at_the_first_pull(status, headers, error):
-    """Lazy like the async generator: nothing is sent until the first pull, which is
-    where the status error surfaces — typed as ``ask`` types it."""
-    sent: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        sent.append(request)
-        return httpx.Response(status, headers=headers, json={"error": "no"})
-
-    with _sync_client(handler) as client:
-        deltas = client.stream("hi")
-        assert sent == []
-        with pytest.raises(error) as exc_info:
-            next(deltas)
-
-    assert type(exc_info.value) is error
-    assert exc_info.value.status == status
-    if isinstance(exc_info.value, RateLimitError):
-        assert exc_info.value.retry_after == 7
-
-
-@pytest.mark.parametrize(
-    ("body", "content_type", "not_a_stream"),
-    [
-        (b"<html><body>502 from your proxy</body></html>", "text/html", True),
-        (
-            b'data: {"choices": [{"delta": {}, "finish_reason": "stop"}]}\n\ndata: [DONE]\n\n',
-            "text/event-stream",
-            False,
-        ),
-    ],
-)
-def test_sync_stream_without_an_answer_raises_like_the_async_one(body, content_type, not_a_stream):
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=body, headers={"content-type": content_type})
-
-    with _sync_client(handler) as client, pytest.raises(InvalidProviderResponseError) as exc_info:
-        list(client.stream("hi"))
-
-    assert exc_info.value.model == "m"
-    assert ("no chat-completion chunks decoded" in (exc_info.value.detail or "")) is not_a_stream
-
-
-def test_sync_stream_timeout_raises_llm_timeout():
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("slow", request=request)
-
-    with _sync_client(handler) as client, pytest.raises(LLMTimeoutError):
-        list(client.stream("hi"))
-
-
-def test_closing_a_sync_stream_early_closes_the_response():
-    """What the provider sees of a reader that walked away: its response closed, not
-    read to the end."""
-
-    class _Body(httpx.SyncByteStream):
-        def __init__(self) -> None:
-            self.closed = False
-
-        def __iter__(self):
-            yield b'data: {"choices": [{"delta": {"content": "one"}}]}\n\n'
-            yield b'data: {"choices": [{"delta": {"content": "two"}}]}\n\n'
-            yield b"data: [DONE]\n\n"
-
-        def close(self) -> None:
-            self.closed = True
-
-    body = _Body()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, stream=body, headers={"content-type": "text/event-stream"})
-
-    with _sync_client(handler) as client:
-        deltas = client.stream("hi")
-        assert next(deltas) == "one"
-        assert not body.closed
-        deltas.close()
-        assert body.closed
 
 
 # --------------------------------------------------------------------------- #
@@ -916,6 +760,24 @@ def _serving(*bodies: _Events):
 
 
 both_facades = pytest.mark.parametrize("facade", ["async", "sync"])
+both_wires = pytest.mark.parametrize("api", list(_WIRES))
+
+_RESPONSES_NAMES = {"prompt_tokens": "input_tokens", "completion_tokens": "output_tokens"}
+
+
+def _delta(api: str, text: str) -> bytes:
+    if api == "chat":
+        return _chat_delta(text)
+    return _event({"type": "response.output_text.delta", "delta": text})
+
+
+def _report(api: str, **usage) -> bytes:
+    """An event of this wire carrying token counts and no text."""
+    if api == "chat":
+        return _chat_usage(**usage)
+    named = {_RESPONSES_NAMES.get(name, name): count for name, count in usage.items()}
+    response = {"status": "completed", "output": [], "usage": named}
+    return _event({"type": "response.completed", "response": response})
 
 
 @both_facades
@@ -938,22 +800,6 @@ def test_a_stream_nobody_reported_usage_on_says_so(facade):
 
 
 @both_facades
-def test_repeated_reports_are_cumulative_and_a_partial_one_erases_nothing(facade):
-    details = {"cached_tokens": 2}
-    body = _Events(
-        _chat_delta(
-            "a",
-            {"prompt_tokens": 5, "completion_tokens": 1, "prompt_tokens_details": details},
-        ),
-        _chat_delta("b", {"completion_tokens": 2}),
-        _DONE,
-    )
-    with _Pulls(facade, _serving(body)) as pulls:
-        assert pulls.drain() == ["a", "b"]
-        assert pulls.stream.usage == Usage(5, 2, None, {"prompt_tokens_details": details})
-
-
-@both_facades
 def test_two_interleaved_streams_of_one_client_keep_their_own_usage(facade):
     bodies = [
         _Events(_chat_delta(name), _chat_usage(total_tokens=total), _chat_delta(name), _DONE)
@@ -971,31 +817,15 @@ def test_two_interleaved_streams_of_one_client_keep_their_own_usage(facade):
 
 
 @both_facades
-def test_usage_stays_readable_after_the_provider_dies_mid_stream(facade):
-    body = _Events(_chat_delta("a", {"total_tokens": 3}), httpx.ReadError("dropped"))
-    with _Pulls(facade, _serving(body)) as pulls:
+def test_an_error_reported_after_text_raises_the_typed_error(facade):
+    reported = b'data: {"error": {"message": "overloaded"}, "usage": {"total_tokens": 3}}\n\n'
+    with _Pulls(facade, _serving(_Events(_chat_delta("a"), reported, _DONE))) as pulls:
         assert pulls.pull() == "a"
-        with pytest.raises(httpx.ReadError):
+        with pytest.raises(InvalidProviderResponseError) as exc_info:
             pulls.pull()
+        assert exc_info.value.model == "m"
+        assert "overloaded" in (exc_info.value.detail or "")
         assert pulls.stream.usage == Usage(total_tokens=3)
-
-
-@both_facades
-@pytest.mark.parametrize("reported", [None, {"total_tokens": 3}])
-def test_an_early_close_keeps_the_last_report_and_reads_no_further_event(facade, reported):
-    body = _Events(
-        _chat_delta("a", reported),
-        _chat_delta("b"),
-        _chat_usage(total_tokens=9),
-        _DONE,
-    )
-    with _Pulls(facade, _serving(body)) as pulls:
-        assert pulls.pull() == "a"
-        pulls.close()
-        pulls.close()
-        assert (body.pulled, body.closed) == (1, True)
-        assert pulls.stream.usage == (reported and Usage(**reported))
-        assert pulls.drain() == []
 
 
 @both_facades
@@ -1035,13 +865,185 @@ def test_usage_stays_readable_after_a_cancelled_pull():
     assert asyncio.run(run()) == Usage(total_tokens=3)
 
 
-def test_dropping_a_sync_stream_closes_the_response_without_the_garbage_collector():
+@both_facades
+@both_wires
+def test_repeated_reports_are_cumulative_and_a_partial_one_erases_nothing(facade, api):
+    details = {"cached_tokens": 2}
+    body = _Events(
+        _report(api, prompt_tokens=5, completion_tokens=1, prompt_tokens_details=details),
+        _delta(api, "a"),
+        _report(api, completion_tokens=2),
+        _delta(api, "b"),
+        _DONE,
+    )
+    with _Pulls(facade, _serving(body), api=api) as pulls:
+        assert pulls.pull() == "a"
+        assert pulls.stream.usage == Usage(5, 1, None, {"prompt_tokens_details": details})
+        assert pulls.drain() == ["b"]
+        assert pulls.stream.usage == Usage(5, 2, None, {"prompt_tokens_details": details})
+
+
+@both_facades
+@both_wires
+@pytest.mark.parametrize("reported", [None, {"total_tokens": 3}])
+def test_a_stream_refused_as_empty_carries_what_it_spent(facade, api, reported):
+    """A well-formed stream carrying no delta is no answer, and direct has nothing to
+    fail over to — so it raises, diagnosed apart from a body that is not a stream."""
+    body = _Events(_delta(api, ""), _report(api, **(reported or {})), _DONE)
+    expected = reported and Usage(**reported)
+    with _Pulls(facade, _serving(body), api=api) as pulls:
+        with pytest.raises(InvalidProviderResponseError) as exc_info:
+            pulls.pull()
+        assert exc_info.value.model == "m"
+        assert exc_info.value.detail == NO_DELTA
+        assert (exc_info.value.usage, pulls.stream.usage) == (expected, expected)
+        assert body.closed
+
+
+_NOT_A_STREAM = "no chat-completion chunks decoded"
+
+
+@both_facades
+@pytest.mark.parametrize(
+    ("api", "body", "content_type", "detail"),
+    [
+        ("chat", b"<html>502 from your proxy</html>", "text/html", _NOT_A_STREAM),
+        ("responses", b"<html>502 from your proxy</html>", "text/html", _NOT_A_STREAM),
+        ("chat", json.dumps(_ok_body()).encode(), "application/json", _NOT_A_STREAM),
+        ("responses", b'{"output": []}', "application/json", _NOT_A_STREAM),
+        (
+            "chat",
+            _event({"error": {"message": "upstream rate limit"}}) + _DONE,
+            "text/event-stream",
+            "upstream rate limit",
+        ),
+        (
+            "responses",
+            _event({"type": "error", "message": "upstream rate limit"}),
+            "text/event-stream",
+            _NOT_A_STREAM,
+        ),
+    ],
+)
+def test_a_garbage_200_raises_instead_of_yielding_nothing(facade, api, body, content_type, detail):
+    """A proxy error page, a provider ignoring `stream`, an SSE-framed error payload:
+    `ask` raises on all three, so a stream must not hand back a silent empty answer."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=body, headers={"content-type": content_type})
+
+    with _Pulls(facade, handler, api=api) as pulls:
+        with pytest.raises(InvalidProviderResponseError) as exc_info:
+            pulls.pull()
+        assert exc_info.value.model == "m"
+        assert detail in (exc_info.value.detail or "")
+
+
+@both_facades
+@both_wires
+@pytest.mark.parametrize(
+    ("status", "headers", "error"),
+    [
+        (401, {}, AuthError),
+        (403, {}, AuthError),
+        (429, {"Retry-After": "7"}, RateLimitError),
+        (500, {}, ProviderError),
+    ],
+)
+def test_an_error_status_raises_at_the_first_pull(facade, api, status, headers, error):
+    """Nothing is sent until the first pull, which is where the status error surfaces —
+    typed as ``ask`` types it."""
+    sent: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(status, headers=headers, json={"error": "no"})
+
+    with _Pulls(facade, handler, api=api) as pulls:
+        assert sent == []
+        with pytest.raises(error) as exc_info:
+            pulls.pull()
+        assert type(exc_info.value) is error
+        assert exc_info.value.status == status
+        assert "no" in (exc_info.value.detail or "")
+        if isinstance(exc_info.value, RateLimitError):
+            assert exc_info.value.retry_after == 7
+        assert (len(sent), pulls.stream.usage) == (1, None)
+
+
+@both_facades
+@both_wires
+def test_a_stream_that_times_out_before_answering_raises_llm_timeout(facade, api):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    with _Pulls(facade, handler, api=api) as pulls:
+        with pytest.raises(LLMTimeoutError):
+            pulls.pull()
+        assert pulls.stream.usage is None
+
+
+@both_facades
+@both_wires
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        (httpx.ReadError("dropped"), httpx.ReadError),
+        (httpx.ReadTimeout("slow"), LLMTimeoutError),
+    ],
+    ids=["dropped", "timeout"],
+)
+def test_usage_stays_readable_after_a_failure_mid_stream(facade, api, failure, error):
+    body = _Events(_delta(api, "a"), _report(api, total_tokens=3), failure)
+    with _Pulls(facade, _serving(body), api=api) as pulls:
+        assert pulls.pull() == "a"
+        with pytest.raises(error):
+            pulls.pull()
+        assert pulls.stream.usage == Usage(total_tokens=3)
+        assert body.closed
+
+
+@both_facades
+@both_wires
+@pytest.mark.parametrize("reported", [None, {"total_tokens": 3}])
+def test_an_early_close_keeps_the_last_report_and_reads_no_further_event(facade, api, reported):
+    before = [_report(api, **reported)] if reported else []
+    body = _Events(
+        *before,
+        _delta(api, "a"),
+        _delta(api, "b"),
+        _report(api, total_tokens=9),
+        _DONE,
+    )
+    with _Pulls(facade, _serving(body), api=api) as pulls:
+        assert pulls.pull() == "a"
+        assert not body.closed
+        pulls.close()
+        pulls.close()
+        assert (body.pulled, body.closed) == (len(before) + 1, True)
+        assert pulls.stream.usage == (reported and Usage(**reported))
+        assert pulls.drain() == []
+
+
+@both_facades
+def test_usage_reported_on_a_text_chunk_is_readable_as_soon_as_that_text(facade):
+    """Only the chat wire carries both in one event."""
+    body = _Events(_chat_delta("a", {"total_tokens": 3}), _chat_delta("b"), _DONE)
+    with _Pulls(facade, _serving(body)) as pulls:
+        assert pulls.pull() == "a"
+        assert pulls.stream.usage == Usage(total_tokens=3)
+        pulls.close()
+        assert pulls.stream.usage == Usage(total_tokens=3)
+
+
+@both_wires
+def test_dropping_a_sync_stream_closes_the_response_without_the_garbage_collector(api):
     """A generator holding the stream object would make a cycle, and the provider would
     keep writing until the collector ran."""
-    body = _Events(_chat_delta("a"), _chat_delta("b"), _DONE)
+    body = _Events(_delta(api, "a"), _delta(api, "b"), _DONE)
     gc.disable()
     try:
-        with _sync_client(_serving(body)) as client:
+        with _sync_client(_serving(body), api=api) as client:
             stream = client.stream("hi")
             assert next(stream) == "a"
             assert not body.closed
@@ -1051,13 +1053,35 @@ def test_dropping_a_sync_stream_closes_the_response_without_the_garbage_collecto
         gc.enable()
 
 
-@both_facades
-def test_a_stream_refused_as_empty_carries_what_it_spent(facade):
-    body = _Events(_chat_usage(total_tokens=4), _DONE)
-    with _Pulls(facade, _serving(body)) as pulls:
-        with pytest.raises(InvalidProviderResponseError) as exc_info:
-            pulls.pull()
-        assert exc_info.value.usage == pulls.stream.usage == Usage(total_tokens=4)
+@both_wires
+def test_dropping_an_async_stream_closes_the_response_without_the_garbage_collector(api):
+    """The event loop closes a dropped generator, but only once nothing refers to it."""
+
+    class _Body(_Events):
+        def __init__(self, *events: bytes) -> None:
+            super().__init__(*events)
+            self.released = asyncio.Event()
+
+        async def aclose(self) -> None:
+            await super().aclose()
+            self.released.set()
+
+    async def run():
+        body = _Body(_delta(api, "a"), _delta(api, "b"), _DONE)
+        client = _async_client(_serving(body), api=api)
+        stream = client.stream("hi")
+        assert await anext(stream) == "a"
+        assert not body.closed
+        del stream
+        await asyncio.wait_for(body.released.wait(), 1.0)
+        await client.aclose()
+        return body.closed, body.pulled
+
+    gc.disable()
+    try:
+        assert asyncio.run(run()) == (True, 1)
+    finally:
+        gc.enable()
 
 
 @pytest.mark.parametrize("method", ["ask", "chat"])

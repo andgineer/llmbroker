@@ -13,6 +13,7 @@ from llmbroker.backends.spec import (
     SCHEMA_VERSION,
     TABLES,
     _check_fold_columns,
+    check_schema_version,
 )
 from llmbroker.exceptions import SchemaVersionError
 from llmbroker.mongodb.driver import MongoDriver
@@ -49,6 +50,23 @@ async def _make_legacy_db(db_path, header_version):
         await db.execute("DROP TABLE llmbroker_schema_version")
         await db.execute(f"PRAGMA user_version = {header_version}")
         await db.commit()
+
+
+@pytest.mark.parametrize("found", [0, SCHEMA_VERSION])
+def test_an_unstamped_or_current_database_passes_the_version_check(found):
+    check_schema_version(found, "tables")
+
+
+@pytest.mark.parametrize("found", [-1, SCHEMA_VERSION - 1, SCHEMA_VERSION + 1])
+def test_any_other_version_is_refused_with_both_versions_named(found):
+    with pytest.raises(SchemaVersionError) as excinfo:
+        check_schema_version(found, "collections")
+    assert str(excinfo.value) == (
+        f"llmbroker schema version {found} found, this release expects {SCHEMA_VERSION}"
+        " — drop the llmbroker_* collections and restart"
+        " (export registry/secrets/calls first if you need them)"
+    )
+    assert (excinfo.value.found, excinfo.value.expected) == (found, SCHEMA_VERSION)
 
 
 async def test_sqlite_ensure_schema_creates_fresh_and_stamps_version(tmp_path):
@@ -91,6 +109,7 @@ async def test_sqlite_ensure_schema_raises_on_version_mismatch(tmp_path):
     with pytest.raises(SchemaVersionError, match="schema version 1") as excinfo:
         await _ensure_schema(db_path)
     assert (excinfo.value.found, excinfo.value.expected) == (1, SCHEMA_VERSION)
+    assert "drop the llmbroker_* tables" in str(excinfo.value)
 
 
 async def test_schema_version_error_is_still_a_runtime_error(tmp_path):
@@ -257,6 +276,7 @@ async def test_postgres_ensure_schema_raises_on_version_mismatch(pg_pool):
         with pytest.raises(SchemaVersionError, match="schema version 1") as excinfo:
             await PostgresDriver(pg_pool).ensure_schema()
         assert (excinfo.value.found, excinfo.value.expected) == (1, SCHEMA_VERSION)
+        assert "drop the llmbroker_* tables" in str(excinfo.value)
     finally:
         # Restore a clean, current-version marker so later tests sharing this
         # session-scoped pool don't inherit the deliberately-broken state.
@@ -302,6 +322,7 @@ async def test_mongodb_ensure_schema_raises_on_version_mismatch(mongo_db):
         with pytest.raises(SchemaVersionError, match="schema version 1") as excinfo:
             await MongoDriver(mongo_db).ensure_schema()
         assert (excinfo.value.found, excinfo.value.expected) == (1, SCHEMA_VERSION)
+        assert "drop the llmbroker_* collections" in str(excinfo.value)
     finally:
         # Restore a clean, current-version marker so later tests sharing this
         # session-scoped database don't inherit the deliberately-broken state.

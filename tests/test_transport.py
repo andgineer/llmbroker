@@ -10,9 +10,14 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+from support import make_ring
 
 from llmbroker.broker.broker import AsyncBroker
+from llmbroker.broker.options import CallOptions
+from llmbroker.broker.pool import LLMPool
+from llmbroker.broker.router import Router
 from llmbroker.exceptions import NoLLMAvailableError
+from llmbroker.models import CallStatus, LifecyclePhase, LLMConfig
 from llmbroker.standalone.registry import Registry
 from llmbroker.standalone.secrets import DictSecrets
 from llmbroker.standalone.store import FileStore
@@ -118,3 +123,33 @@ def test_connection_reuse_make_client_called_once_across_two_asks(tmp_path):
                 assert mock_make_client.call_count == 1
 
     asyncio.run(run())
+
+
+def test_a_corrupt_body_cools_the_model_and_a_healthy_one_answers(tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "a":
+            # A stream, so the body is decoded where a real transport's would be.
+            return httpx.Response(
+                200,
+                headers={"Content-Encoding": "gzip"},
+                stream=httpx.ByteStream(b"not gzip"),
+            )
+        return httpx.Response(200, json=_ok_body())
+
+    async def run():
+        pool = LLMPool()
+        for name in ("a", "b"):
+            cfg = LLMConfig(name=name, base_url=f"https://{name}/v1", model="m", api_key_ref="K")
+            await pool.add(cfg)
+        store = FileStore(tmp_path / "store")
+        router = Router(pool, store)
+        router._http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        result = await router.chat(make_ring(), [{"role": "user", "content": "hi"}], CallOptions())
+        await router.aclose()
+        return result, await store.calls(limit=10), pool
+
+    result, rows, pool = asyncio.run(run())
+    assert result.llm_name == "b"
+    assert {row.llm_name: row.status for row in rows} == {"a": CallStatus.ERROR, "b": CallStatus.OK}
+    assert pool.state("a").phase is LifecyclePhase.COOLING
+    assert pool._slots["a"].in_flight == 0

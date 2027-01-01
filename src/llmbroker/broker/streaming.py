@@ -11,11 +11,11 @@ from typing import Any, NoReturn, TypeVar, cast
 import httpx
 
 from llmbroker import chat
-from llmbroker.broker import verdict as verdicts
+from llmbroker.broker.attempt import Attempt
 from llmbroker.broker.keyring import KeyRing
 from llmbroker.broker.result import AsyncResult, CallReceipt, ObserveQuality
-from llmbroker.broker.route_state import Attempt, Outcome, RouteCall
-from llmbroker.broker.verdict import FAILOVER_ERRORS, BudgetExpired, Failed, Verdict
+from llmbroker.broker.route_state import Outcome, RouteCall
+from llmbroker.broker.verdict import FAILOVER_ERRORS, BudgetExpired, Verdict, classify
 from llmbroker.chat import (
     NO_DELTA,
     aiter_chat_chunks,
@@ -29,7 +29,7 @@ from llmbroker.exceptions import (
     StreamInterruptedError,
 )
 from llmbroker.http_status import ERROR_FLOOR
-from llmbroker.models import CallStatus, LLMConfig, Usage
+from llmbroker.models import CallStatus, LLMConfig
 from llmbroker.protocols.store import StoreProtocol
 from llmbroker.wire.protocol import Wire, wire_for
 from llmbroker.wire.usage import merge_usage
@@ -45,28 +45,18 @@ class StreamBackend:
     payable: Callable[[KeyRing], Awaitable[frozenset[str]]]
     acquire: Callable[..., Awaitable[list[LLMConfig]]]
     retry_at: Callable[..., datetime | None]
-    produce: Callable[[RouteCall, LLMConfig, Outcome], AsyncGenerator[Any, None]]
+    attempt: Callable[[RouteCall, LLMConfig], Attempt]
     untried: Callable[..., Awaitable[list[LLMConfig]]]
-    publish: Callable[[CallReceipt | None, Any], None]
     cancel: Callable[[Any], None]
     stop: Callable[[Any], Awaitable[None]]
     settled: Callable[[RouteCall], Awaitable[None]]
-    new_attempt: Callable[..., Awaitable[Attempt | None]]
-    backoff: Callable[[str], float]
-    attempt_timeout: Callable[[float | None], tuple[float, bool]]
-    spent_budget: Callable[[Attempt, Outcome], Awaitable[None]]
-    settle_superseded: Callable[[Attempt, Usage | None], Awaitable[None]]
-    finish_ok: Callable[[Attempt, Usage | None], Awaitable[bool]]
-    release: Callable[[LLMConfig], Awaitable[None]]
-    record: Callable[..., Awaitable[bool]]
-    dispose: Callable[..., Awaitable[None]]
     http: Callable[[], httpx.AsyncClient]
     store: StoreProtocol
     observe_quality: ObserveQuality | None
 
 
 class BudgetExhaustedError(Exception):
-    """The caller's budget ran out after a streamed answer had started."""
+    """The caller's budget ran out before the provider's own ceiling did."""
 
 
 @dataclass(slots=True)
@@ -146,28 +136,6 @@ class StreamRace:
 
 
 @dataclass(slots=True)
-class StreamProgress:
-    """Identity and usage observed during one streaming attempt."""
-
-    receipt: CallReceipt
-    llm_name: str
-    call_id: str
-    started: bool = False
-    usage: Usage | None = None
-
-    def opened(self) -> None:
-        self.started = True
-        self.receipt.llm_name = self.llm_name
-        self.receipt.call_id = self.call_id
-
-    def settle(self) -> None:
-        self.receipt.llm_name = self.llm_name
-        self.receipt.call_id = self.call_id
-        self.receipt.usage = self.usage
-        self.receipt.settled = True
-
-
-@dataclass(slots=True)
 class StreamBudget:
     """The mutable deadline shared by every attempt owned by one stream."""
 
@@ -195,7 +163,8 @@ async def budgeted_await(
     provider_deadline: float,
     budget: StreamBudget | None,
 ) -> Produced:
-    """Await provider I/O against a deadline an ordinary reader may pause."""
+    """Await provider I/O against a deadline an ordinary reader may pause, raising
+    ``BudgetExhaustedError`` or ``TimeoutError`` for whichever clock ran out first."""
     task = asyncio.ensure_future(awaited)
     try:
         while True:
@@ -204,8 +173,13 @@ async def budgeted_await(
                     return await task
             budget.changed.clear()
             deadline = provider_deadline
-            if budget.deadline is not None and budget.paused_at is None:
-                deadline = min(deadline, budget.deadline)
+            expiry: type[Exception] = TimeoutError
+            if (
+                budget.deadline is not None
+                and budget.paused_at is None
+                and budget.deadline < provider_deadline
+            ):
+                deadline, expiry = budget.deadline, BudgetExhaustedError
             changed = asyncio.create_task(budget.changed.wait())
             try:
                 done, _ = await asyncio.wait(
@@ -220,7 +194,7 @@ async def budgeted_await(
                 return task.result()
             if changed in done:
                 continue
-            raise TimeoutError
+            raise expiry
     except BaseException:
         if not task.done():
             task.cancel()
@@ -231,15 +205,15 @@ async def budgeted_await(
 async def stream_deltas(  # noqa: PLR0913
     client: httpx.AsyncClient,
     request: tuple[str, dict[str, str], dict],
+    attempt: Attempt,
     *,
     wire: Wire,
-    model: str,
     timeout: float,
-    progress: StreamProgress,
     budget: StreamBudget | None = None,
 ) -> AsyncGenerator[str, None]:
     """Open one streaming request and yield its text deltas; an abnormal stop raises at the end."""
     url, headers, body = request
+    model = attempt.config.name
     loop = asyncio.get_running_loop()
     provider_deadline = loop.time() + timeout
     try:
@@ -250,7 +224,7 @@ async def stream_deltas(  # noqa: PLR0913
                 budget,
             )
             if resp.status_code >= ERROR_FLOOR:
-                await resp.aread()
+                await budgeted_await(resp.aread(), provider_deadline, budget)
                 resp.raise_for_status()
             chunks = await opened.enter_async_context(
                 aclosing(aiter_chat_chunks(resp, model, wire)),
@@ -262,45 +236,41 @@ async def stream_deltas(  # noqa: PLR0913
                 except StopAsyncIteration:
                     break
                 delta, usage, reason = parse_stream_chunk(chunk, model, wire)
-                progress.usage = merge_usage(progress.usage, usage)
+                attempt.usage = merge_usage(attempt.usage, usage)
                 finish = reason or finish
                 if not delta:
                     continue
-                if not progress.started:
-                    progress.opened()
+                if not attempt.started:
+                    attempt.open_answer()
                 held = loop.time()
                 yield delta
                 provider_deadline += loop.time() - held
             if (unfinished := unfinished_answer_error(model, finish)) is not None:
                 raise unfinished
     except InvalidProviderResponseError as exc:
-        exc.usage = progress.usage = merge_usage(progress.usage, exc.usage)
+        exc.usage = attempt.usage = merge_usage(attempt.usage, exc.usage)
         raise
-    except TimeoutError:
-        if progress.started:
-            raise BudgetExhaustedError from None
-        raise
-
-
-async def drain_lane(lane: StreamLane, wake: asyncio.Event) -> None:
-    """Read one lane fully so consumer pacing cannot decide its completion time."""
-    try:
-        async for delta in lane.produced:
-            if lane.first_delta_at is None:
-                lane.first_delta_at = time.monotonic()
-            lane.deltas.append(delta)
-            wake.set()
-    except Exception as exc:  # noqa: BLE001
-        lane.failure = exc
-    finally:
-        lane.finished = True
-        wake.set()
+    except BudgetExhaustedError:
+        if attempt.started:
+            raise
+        raise TimeoutError from None
 
 
 def name(receipt: CallReceipt, lane: StreamLane) -> None:
     """Name the provisional lane without marking the handle settled."""
     receipt.llm_name = lane.outcome.receipt.llm_name
     receipt.call_id = lane.outcome.receipt.call_id
+
+
+def publish(receipt: CallReceipt, winner: StreamLane) -> None:
+    """Copy the winner's settlement onto the handle the caller holds. Each lane names
+    itself on its own until it has won, so a loser can never claim the answer."""
+    won = winner.outcome.receipt
+    receipt.llm_name = won.llm_name
+    receipt.call_id = won.call_id
+    receipt.usage = won.usage
+    receipt.settled = won.settled
+    receipt.acknowledged = won.acknowledged
 
 
 def replacement(backend: StreamBackend, call: RouteCall, winner: StreamLane) -> AsyncResult:
@@ -312,185 +282,73 @@ def replacement(backend: StreamBackend, call: RouteCall, winner: StreamLane) -> 
         call_id=cast(str, winner.outcome.receipt.call_id),
         llm_name=winner.config.name,
         acknowledged=winner.outcome.receipt.acknowledged,
-        operation=call.operation,
+        operation=call.options.operation,
         store=backend.store,
         scope=call.ring.scope,
         observe_quality=backend.observe_quality,
     )
 
 
-async def stream_attempt(  # noqa: PLR0913
-    backend: StreamBackend,
-    config: LLMConfig,
-    outcome: Outcome,
-    first_delta_deadline: float | None,
+async def stream_attempt(
+    attempt: Attempt,
     *,
-    ring: KeyRing,
+    http: Callable[[], httpx.AsyncClient],
     messages: list[dict],
-    operation: str | None,
-    trace_id: str | None,
-    response_format: dict | None = None,
-    budget: StreamBudget | None = None,
+    response_format: dict | None,
+    budget: StreamBudget,
 ) -> AsyncGenerator[str, None]:
-    """Stream one provider and settle its slot, row, and outcome."""
-    attempt = await backend.new_attempt(
-        config,
-        ring,
-        outcome,
-        operation=operation,
-        trace_id=trace_id,
-    )
-    if attempt is None:
-        outcome.verdict = Failed(error=None)
-        return
-    backoff = backend.backoff(config.name)
-    timeout, budget_bound = backend.attempt_timeout(first_delta_deadline)
-    if budget_bound and timeout == 0.0:
-        outcome.settling = True
-        await backend.spent_budget(attempt, outcome)
-        return
-
-    wire = wire_for(config.api)
-    request = wire.build_request(
-        config.base_url,
-        config.model,
-        attempt.resolved_key,
-        messages,
-        stream=True,
-        params=None if response_format is None else {"response_format": response_format},
-    )
-    progress = StreamProgress(outcome.receipt, config.name, attempt.call_id)
-    try:
-        async with aclosing(
-            stream_deltas(
-                backend.http(),
+    """Stream one LLM's deltas, or leave on the attempt's outcome the verdict the driver
+    fails over on. What fails past the first delta raises."""
+    config, outcome = attempt.config, attempt.outcome
+    async with attempt:
+        if not await attempt.begin():
+            return
+        wire = wire_for(config.api)
+        request = wire.build_request(
+            config.base_url,
+            config.model,
+            attempt.resolved_key,
+            messages,
+            stream=True,
+            params=None if response_format is None else {"response_format": response_format},
+        )
+        try:
+            deltas = stream_deltas(
+                http(),
                 request,
+                attempt,
                 wire=wire,
-                model=config.name,
-                timeout=chat.HTTP_TIMEOUT if budget is not None else timeout,
-                progress=progress,
+                timeout=chat.HTTP_TIMEOUT,
                 budget=budget,
-            ),
-        ) as deltas:
-            async for delta in deltas:
-                yield delta
-    except BudgetExhaustedError:
-        outcome.settling = True
-        outcome.verdict = BudgetExpired()
-        await exhausted(backend, attempt, progress, timeout)
-    except FAILOVER_ERRORS as exc:
-        outcome.settling = True
-        await fail_stream(
-            backend,
-            attempt,
-            progress,
-            exc,
-            outcome,
-            backoff=backoff,
-            timeout=timeout,
-            budget_bound=budget_bound,
-        )
-    except GeneratorExit:
-        await stream_stopped(backend, attempt, progress, outcome)
-        raise
-    except BaseException as exc:
-        outcome.settling = True
-        await stream_aborted(backend, attempt, progress, outcome, exc)
-        raise
-    else:
-        outcome.settling = True
-        await settle_stream(
-            backend,
-            attempt,
-            progress,
-            outcome,
-            backoff=backoff,
-            timeout=timeout,
-        )
+            )
+            async with aclosing(deltas):
+                async for delta in deltas:
+                    yield delta
+        except BudgetExhaustedError:
+            await exhausted(attempt)
+        except FAILOVER_ERRORS as exc:
+            await fail_stream(attempt, exc)
+            return
+        except GeneratorExit:
+            outcome.stopped = True
+            raise
+        if not attempt.started:
+            error = empty_answer_error(config.name, NO_DELTA)
+            await attempt.fail(classify(error, budget_bound=False))
+            return
+        outcome.completed_at = time.monotonic()
+        outcome.answered = True
+        await attempt.succeed()
 
 
-async def stream_stopped(
-    backend: StreamBackend,
-    attempt: Attempt,
-    progress: StreamProgress,
-    outcome: Outcome,
-) -> None:
-    if outcome.superseded:
-        await backend.settle_superseded(attempt, progress.usage)
-        return
-    progress.settle()
-    progress.receipt.acknowledged = await backend.finish_ok(attempt, progress.usage)
-
-
-async def stream_aborted(
-    backend: StreamBackend,
-    attempt: Attempt,
-    progress: StreamProgress,
-    outcome: Outcome,
-    exc: BaseException,
-) -> None:
-    if outcome.superseded or outcome.stopped:
-        await stream_stopped(backend, attempt, progress, outcome)
-        return
-    await backend.release(attempt.config)
-    if isinstance(exc, Exception):
-        outcome.crashed = exc
-        progress.receipt.usage = progress.usage
-        await backend.record(
-            attempt,
-            CallStatus.ERROR,
-            error_detail=type(exc).__name__,
-            usage=progress.usage,
-        )
-
-
-async def settle_stream(  # noqa: PLR0913
-    backend: StreamBackend,
-    attempt: Attempt,
-    progress: StreamProgress,
-    outcome: Outcome,
-    *,
-    backoff: float,
-    timeout: float,
-) -> None:
-    if not progress.started:
-        verdict = verdicts.classify(
-            empty_answer_error(attempt.config.name, NO_DELTA),
-            budget_bound=False,
-        )
-        await backend.dispose(
-            attempt,
-            verdict,
-            backoff=backoff,
-            timeout=timeout,
-            usage=progress.usage,
-        )
-        outcome.verdict = verdict.outcome
-        return
-    outcome.completed_at = time.monotonic()
-    outcome.answered = True
-    progress.settle()
-    progress.receipt.acknowledged = await backend.finish_ok(attempt, progress.usage)
-
-
-async def exhausted(
-    backend: StreamBackend,
-    attempt: Attempt,
-    progress: StreamProgress,
-    timeout: float,
-) -> NoReturn:
-    elapsed = time.monotonic() - attempt.t0
-    progress.receipt.usage = progress.usage
-    await backend.dispose(
-        attempt,
+async def exhausted(attempt: Attempt) -> NoReturn:
+    elapsed = attempt.elapsed
+    await attempt.fail(
         Verdict(
             CallStatus.ERROR,
             f"answer budget exhausted after {elapsed:.1f}s",
             outcome=BudgetExpired(),
         ),
-        backoff=backend.backoff(attempt.config.name),
-        timeout=timeout,
-        usage=progress.usage,
     )
     raise LLMTimeoutError(
         f"{attempt.config.name}: the answer was still arriving {elapsed:.1f}s in, past"
@@ -498,28 +356,10 @@ async def exhausted(
     )
 
 
-async def fail_stream(  # noqa: PLR0913
-    backend: StreamBackend,
-    attempt: Attempt,
-    progress: StreamProgress,
-    exc: Exception,
-    outcome: Outcome,
-    *,
-    backoff: float,
-    timeout: float,
-    budget_bound: bool,
-) -> None:
-    verdict = verdicts.classify(exc, budget_bound=budget_bound and not progress.started)
-    await backend.dispose(
-        attempt,
-        verdict,
-        backoff=backoff,
-        timeout=timeout,
-        usage=progress.usage,
-    )
-    outcome.verdict = verdict.outcome
-    if progress.started:
-        progress.receipt.usage = progress.usage
+async def fail_stream(attempt: Attempt, exc: Exception) -> None:
+    started = attempt.started
+    await attempt.fail(classify(exc, budget_bound=attempt.budget_bound and not started))
+    if started:
         raise StreamInterruptedError(
             f"{attempt.config.name}: the stream died after it had already emitted"
             " deltas — no failover is possible once output has reached the caller",

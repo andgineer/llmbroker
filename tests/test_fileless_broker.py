@@ -127,7 +127,7 @@ async def test_keys_come_from_the_environment_and_the_working_directory_env(
     monkeypatch.setenv("GROQ", "from-env")
     async with AsyncBroker(home=tmp_path / "home") as broker:
         await broker.ensure_pool()
-        assert broker._pool.config("gemini").api_key_ref in broker._catalog.payable
+        assert broker._pool.config("gemini").api_key_ref in broker._catalog.health.payable
         assert (
             await broker._shared_ring.resolve(broker._pool.config("groq").api_key_ref) == "from-env"
         )

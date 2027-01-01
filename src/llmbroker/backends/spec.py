@@ -5,6 +5,8 @@ its own native DDL/wire representation.
 
 from dataclasses import dataclass, field
 
+from llmbroker.exceptions import SchemaVersionError
+
 
 @dataclass(frozen=True)
 class TableSpec:
@@ -77,19 +79,33 @@ TABLES: dict[str, TableSpec] = {
 # Gates the current TABLES shape; ensure_schema creates it fresh or raises on mismatch.
 SCHEMA_VERSION = 7
 
-# The columns every driver's journal fold names directly in its query.
+
+def check_schema_version(found: int, objects: str) -> None:
+    """Raise unless the database is unstamped (0) or holds this release's shape.
+    ``objects`` is what the database calls its tables, for the advice to drop them."""
+    if found not in (0, SCHEMA_VERSION):
+        raise SchemaVersionError(
+            f"llmbroker schema version {found} found, this release expects"
+            f" {SCHEMA_VERSION} — drop the llmbroker_* {objects} and restart"
+            " (export registry/secrets/calls first if you need them)",
+            found=found,
+            expected=SCHEMA_VERSION,
+        )
+
+
+# The columns every journal fold names directly in its query.
 JOURNAL_FOLD_COLUMNS = ("id", "called_at", "kind", "call_id", "quality_score")
 
 
 def _check_fold_columns(columns: dict[str, str]) -> None:
-    """Refuse to load when a fold column is gone from the journal: each driver spells
+    """Refuse to load when a fold column is gone from the journal: each fold spells
     these out, so a rename reaching only this file diverges per backend — SQL fails,
     Mongo keeps answering off the old name."""
     missing = [col for col in JOURNAL_FOLD_COLUMNS if col not in columns]
     if missing:
         raise RuntimeError(
             f"journal fold column(s) {missing} are not in the calls table — every"
-            " driver's journal_view names them directly, so rename them there too",
+            " journal_view names them directly, so rename them there too",
         )
 
 

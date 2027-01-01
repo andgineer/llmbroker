@@ -50,7 +50,8 @@ parse: undecodable JSON, or a shape with no assistant message, surfacing as
 `InvalidProviderResponseError` carrying the model name and a truncated body
 snippet. An endpoint answering 200 with garbage misbehaves no less than one
 answering 503, so a caller never receives a raw transport or parsing error from
-a pool call while another model could still answer.
+a pool call while another model could still answer. An error the provider reports
+inside a 200 stream is a failed answer, whatever text came before it.
 
 **A 200 that parses and says nothing lands there too.** A completion with no text
 and no tool calls is the same type on the same surface, because it is the same
@@ -421,7 +422,7 @@ continuation. After the first complete answer it runs continuously. Completed bu
 answers remain readable after expiry, but no new provider work starts then. The
 existing meanings of an unset, zero or negative `wait` remain unchanged.
 
-**The broker owns its stream handles, including scoped and unstarted ones.** Normal
+**The broker owns its streams, including scoped and unstarted ones.** Normal
 iteration and a replacement finish only the initial answer; retained alternatives
 remain available. Exiting the broker's context closes its streams and awaits every
 row and release already owed before closing HTTP and storage. Shutdown refuses new

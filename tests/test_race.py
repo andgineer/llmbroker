@@ -14,16 +14,21 @@ from support import CLOCK_SLACK, make_ring
 from llmbroker.broker.broker import AsyncBroker
 from llmbroker.broker.learning import Learner
 from llmbroker.broker.llms import AsyncLLMs
+from llmbroker.broker.options import CallOptions
 from llmbroker.broker.pool import LLMPool
-from llmbroker.broker.result import CallReceipt
-from llmbroker.broker.router import Router, _Outcome, _StreamLane, _StreamRace
+from llmbroker.broker.result import AsyncLLM, AsyncResult, CallReceipt, StreamHandle
+from llmbroker.broker.route_state import Outcome
+from llmbroker.broker.router import Router
+from llmbroker.broker.streaming import StreamLane, StreamRace
+from llmbroker.direct import AsyncDirectClient, DirectClient
 from llmbroker.exceptions import (
     NoLLMAvailableError,
+    StreamInterruptedError,
     StreamReplacementError,
 )
 from llmbroker.models import CallStatus, LifecyclePhase, LLMConfig
 from llmbroker.optimizer import Optimizer
-from llmbroker.sync import Broker, LLMs
+from llmbroker.sync import LLM, Broker, LLMs, Result, Stream
 
 _PATCH = "llmbroker.broker.router.call_provider"
 
@@ -103,12 +108,19 @@ def _mount(router: Router, handler) -> None:
     )
 
 
-def _stream(router: Router, receipt: CallReceipt | None = None, **kwargs):
+def _stream(
+    router: Router,
+    receipt: CallReceipt | None = None,
+    *,
+    stream_selection_window: float = 1.0,
+    **kwargs,
+):
     return router.stream(
         make_ring(),
         [{"role": "user", "content": "hi"}],
         receipt or CallReceipt(),
-        **kwargs,
+        CallOptions(**kwargs),
+        stream_selection_window=stream_selection_window,
     )
 
 
@@ -139,6 +151,51 @@ def test_public_routed_surfaces_expose_parallel_options_and_direct_does_not():
     direct = inspect.signature(AsyncBroker.direct).parameters
     assert "fastest_of" not in direct
     assert "parallel_recovery" not in direct
+
+
+_SHARED_CALLS = (
+    "ask",
+    "chat",
+    "stream",
+    "direct",
+    "record_quality",
+    "get",
+    "count",
+    "snapshot",
+    "calls",
+    "stats",
+)
+
+_SYNC_RETURNS = {
+    AsyncResult: Result,
+    StreamHandle: Stream,
+    AsyncDirectClient: DirectClient,
+    AsyncLLM: LLM,
+}
+
+
+@pytest.mark.parametrize("method", _SHARED_CALLS)
+def test_a_broker_and_a_caller_offer_the_same_call(method):
+    async_signature = inspect.signature(getattr(AsyncLLMs, method))
+    sync_signature = inspect.signature(getattr(LLMs, method))
+    assert inspect.signature(getattr(AsyncBroker, method)) == async_signature
+    assert inspect.signature(getattr(Broker, method)) == sync_signature
+    assert sync_signature.parameters == async_signature.parameters
+    returned = async_signature.return_annotation
+    assert sync_signature.return_annotation == _SYNC_RETURNS.get(returned, returned)
+    for parameter in async_signature.parameters.values():
+        assert parameter.name == "self" or parameter.annotation is not parameter.empty
+
+
+def test_the_calls_a_caller_offers_are_the_ones_its_broker_offers():
+    def methods(cls) -> set[str]:
+        return {name for name, _ in inspect.getmembers(cls, callable) if name[0] != "_"}
+
+    assert methods(AsyncLLMs) & methods(AsyncBroker) == {*_SHARED_CALLS, "for_preset"}
+    assert methods(LLMs) & methods(Broker) == {*_SHARED_CALLS, "for_preset"}
+    # The synchronous façade looks a declared model up through it, so it stays on the caller.
+    assert methods(AsyncLLMs) - methods(AsyncBroker) == {"resolve_direct"}
+    assert methods(LLMs) - methods(Broker) == set()
 
 
 @pytest.mark.parametrize("kwargs", [{}, {"fastest_of": None}, {"fastest_of": 1}])
@@ -608,8 +665,7 @@ def test_chat_returns_the_first_complete_answer_and_cancels_the_loser():
                 router.chat(
                     make_ring(),
                     [{"role": "user", "content": "hi"}],
-                    fastest_of=2,
-                    parallel_recovery=False,
+                    CallOptions(fastest_of=2, parallel_recovery=False),
                 ),
                 timeout=1.0,
             )
@@ -637,9 +693,7 @@ def test_invalid_fastest_of_opens_no_provider_request(fastest_of):
 
         with patch(_PATCH, new=provider), pytest.raises(ValueError, match="fastest_of"):
             await router.chat(
-                make_ring(),
-                [{"role": "user", "content": "hi"}],
-                fastest_of=fastest_of,
+                make_ring(), [{"role": "user", "content": "hi"}], CallOptions(fastest_of=fastest_of)
             )
         return called
 
@@ -667,7 +721,7 @@ def test_invalid_parallel_recovery_opens_no_provider_request(parallel_recovery):
             await router.chat(
                 make_ring(),
                 [{"role": "user", "content": "hi"}],
-                parallel_recovery=parallel_recovery,
+                CallOptions(parallel_recovery=parallel_recovery),
             )
         return called
 
@@ -906,8 +960,7 @@ def test_a_lane_a_bug_hit_keeps_its_error_row_when_a_sibling_wins():
                 router.chat(
                     make_ring(),
                     [{"role": "user", "content": "hi"}],
-                    fastest_of=2,
-                    parallel_recovery=False,
+                    CallOptions(fastest_of=2, parallel_recovery=False),
                 ),
                 timeout=1.0,
             )
@@ -1014,6 +1067,61 @@ def _silent(never: asyncio.Event):
         yield _DONE  # pragma: no cover - the lane is cancelled first
 
     return body
+
+
+@pytest.mark.parametrize("spare", [False, True], ids=["all-tried", "one-cooling"])
+@pytest.mark.parametrize("wait", [0, 5.0])
+def test_a_raced_stream_raises_the_failure_of_the_text_it_showed_over_a_client_error(wait, spare):
+    """The caller holds text it must discard; a reserve's 400 would not tell it so."""
+
+    async def run():
+        rejected = asyncio.Event()
+
+        async def dies():
+            yield _delta("partial")
+            await rejected.wait()
+            raise httpx.ReadError("dropped")
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.host == "b":
+                rejected.set()
+                return httpx.Response(400, text="bad")
+            return httpx.Response(
+                200, content=dies(), headers={"content-type": "text/event-stream"}
+            )
+
+        pool = await _pool("a", "b", *(["c"] if spare else []))
+        if spare:
+            await pool.cool_down(_cfg("c"), 50)
+        router = Router(pool, _RecordingStore())
+        _mount(router, handler)
+        seen: list[str] = []
+        with pytest.raises(StreamInterruptedError) as exc_info:
+            async with asyncio.timeout(2.0):
+                async for delta in _stream(router, fastest_of=2, wait=wait):
+                    seen.append(delta)
+        await router.aclose()
+        return seen, exc_info.value.llm_name
+
+    assert asyncio.run(run()) == (["partial"], "a")
+
+
+@pytest.mark.parametrize("fastest_of", [None, 2])
+def test_a_stream_raises_a_bug_over_a_client_error(fastest_of):
+    async def run():
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.host == "b":
+                return httpx.Response(400, text="bad")
+            raise RuntimeError("a bug")
+
+        router = Router(await _pool("a", "b"), _RecordingStore())
+        _mount(router, handler)
+        with pytest.raises(RuntimeError, match="a bug"):
+            async with asyncio.timeout(2.0):
+                await _drain(router, fastest_of=fastest_of)
+        await router.aclose()
+
+    asyncio.run(run())
 
 
 def test_a_raced_stream_starts_every_lane_before_either_may_finish():
@@ -1664,10 +1772,9 @@ def test_the_winner_is_the_first_provider_completion_not_the_first_row_written()
         yield ""  # pragma: no cover - nothing drives these lanes
 
     lanes = [
-        _StreamLane(config=_cfg(name), outcome=_Outcome(), produced=_unused())
-        for name in ("a", "b")
+        StreamLane(config=_cfg(name), outcome=Outcome(), produced=_unused()) for name in ("a", "b")
     ]
-    race = _StreamRace(lanes=lanes, width=2)
+    race = StreamRace(lanes=lanes, width=2)
     assert race.winner() is None
     # The reserve's provider finished first; the preferred lane's row would land first.
     lanes[1].outcome.completed_at = 1.0
@@ -1684,10 +1791,9 @@ def test_a_completion_tie_the_clock_cannot_split_keeps_the_lane_being_read():
         yield ""  # pragma: no cover - nothing drives these lanes
 
     lanes = [
-        _StreamLane(config=_cfg(name), outcome=_Outcome(), produced=_unused())
-        for name in ("a", "b")
+        StreamLane(config=_cfg(name), outcome=Outcome(), produced=_unused()) for name in ("a", "b")
     ]
-    race = _StreamRace(lanes=lanes, width=2)
+    race = StreamRace(lanes=lanes, width=2)
     race.exposed = lanes[1]
     lanes[0].outcome.completed_at = lanes[1].outcome.completed_at = 1.0
     assert race.winner() is lanes[1]
@@ -1824,24 +1930,28 @@ def test_a_losing_lane_stays_on_its_provider_until_the_handle_closes():
 
 def test_a_lane_cancelled_before_its_attempt_began_gives_its_slot_back():
     """A task cancelled before its first step runs none of the attempt's own code, so it
-    journals nothing and the slot acquired for it can only go back from the driver."""
+    journals nothing and the slot acquired for it can only go back from the scheduler."""
 
     async def run():
         pool = await _pool("a")
-        taken = await pool.acquire(None, payable=frozenset({"K"}))
+        asked: list[httpx.Request] = []
         store = _RecordingStore()
         router = Router(pool, store)
+        _mount(router, lambda request: asked.append(request))
+        stream = _stream(router)
+        stream._start()
+        stream._open(await stream._acquire(initial=True), hold_first=True, new_wave=True)
+        (lane,) = stream._current_race.lanes
+        assert pool._slots["a"].in_flight == 1
+        # Run in this task: a cleanup task of its own would let the lane take a step first.
+        async with asyncio.timeout(1.0):
+            await stream._close()
+        return pool, store, lane, asked
 
-        async def never_runs():
-            yield ""  # pragma: no cover - cancelled before its first step
-
-        lane = _StreamLane(config=taken, outcome=_Outcome(), produced=never_runs())
-        lane.task = asyncio.create_task(Router._drain_lane(lane, asyncio.Event()))
-        lane.task.cancel()
-        await asyncio.wait_for(router._stop(lane), timeout=1.0)
-        return pool, store
-
-    pool, store = asyncio.run(run())
+    pool, store, lane, asked = asyncio.run(run())
+    assert lane.task.cancelled()
+    assert not lane.finished  # its reader never ran, so this was a cancel before the start
+    assert asked == []
     assert store.calls == []
     assert pool._slots["a"].in_flight == 0
 
@@ -1912,13 +2022,13 @@ def test_the_selection_window_is_judged_by_when_the_delta_landed():
     async def _unused():
         yield ""  # pragma: no cover - nothing drives these lanes
 
-    def _race(preferred_at: float, reserve_at: float, closed: float) -> _StreamRace:
+    def _race(preferred_at: float, reserve_at: float, closed: float) -> StreamRace:
         lanes = [
-            _StreamLane(config=_cfg(name), outcome=_Outcome(), produced=_unused())
+            StreamLane(config=_cfg(name), outcome=Outcome(), produced=_unused())
             for name in ("a", "b")
         ]
         lanes[0].first_delta_at, lanes[1].first_delta_at = preferred_at, reserve_at
-        return _StreamRace(lanes=lanes, width=2, deadline=closed)
+        return StreamRace(lanes=lanes, width=2, deadline=closed)
 
     closed = time.monotonic() - 1.0
     inside = _race(closed - 0.1, closed - 0.5, closed)

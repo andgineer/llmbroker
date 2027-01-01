@@ -29,11 +29,15 @@ calls or counts them again. See [the decision](../decisions.md#presets-are-views
 On a 429/503 the wait is computed from *that response's own* signal:
 
 - `Retry-After` (seconds or an HTTP-date), when the provider sends one, is used
-  as-is on the first failure of a streak.
+  as-is on the first failure of a streak, unless it is shorter than the floor below.
 - Mid-streak (no success since the last 429/503), the number is scaled
   exponentially in the streak length. A success resets the streak to zero.
 - With no `Retry-After`, a flat base is used before the same streak scaling.
-- The final wait is capped.
+- The final wait is capped, and never shorter than a floor of about a second: a
+  provider delay below it — zero, negative or already past — is raised to it
+  before the streak scaling, so a provider that keeps asking for an immediate
+  retry is still backed off from
+  ([`decisions.md`](../decisions.md#a-cooldown-is-never-zero)).
 
 A generic 5xx, a transport failure, or an HTTP 200 that is not a chat completion
 uses the same formula with the flat base, there being no `Retry-After` to read.

@@ -35,7 +35,7 @@ def retry_after_seconds(headers: Mapping[str, str], default_sec: int) -> int:
         pass
     try:
         when = parsedate_to_datetime(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default_sec
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)

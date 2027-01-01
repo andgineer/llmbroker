@@ -11,6 +11,7 @@ import pytest
 from support import make_ring
 
 from llmbroker.broker.broker import AsyncBroker
+from llmbroker.broker.options import CallOptions
 from llmbroker.broker.pool import LLMPool
 from llmbroker.broker.router import Router
 from llmbroker.chat import call_provider
@@ -77,7 +78,9 @@ def test_transport_error_cools_and_fails_over(exc):
         store = _RecordingStore()
         router = Router(pool, store)
         with patch(_PATCH, new=AsyncMock(side_effect=[exc, ("ok", None, None)])):
-            result = await router.chat(make_ring(), [{"role": "user", "content": "hi"}])
+            result = await router.chat(
+                make_ring(), [{"role": "user", "content": "hi"}], CallOptions()
+            )
 
         assert result.text == "ok"
         assert pool.state("a").phase is LifecyclePhase.COOLING
@@ -95,7 +98,9 @@ def test_single_model_transport_failure_raises_no_llm_available_not_httpx():
         router = Router(pool, _RecordingStore())
         with patch(_PATCH, new=AsyncMock(side_effect=httpx.ReadError("peer went away"))):
             with pytest.raises(NoLLMAvailableError) as exc_info:
-                await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=0)
+                await router.chat(
+                    make_ring(), [{"role": "user", "content": "hi"}], CallOptions(wait=0)
+                )
         assert exc_info.value.reason == "timeout"
         assert pool._slots["p1"].in_flight == 0
 
@@ -148,7 +153,9 @@ def test_unusable_token_counts_do_not_escape_as_a_raw_error():
             ),
         )
         try:
-            result = await router.chat(make_ring(), [{"role": "user", "content": "hi"}])
+            result = await router.chat(
+                make_ring(), [{"role": "user", "content": "hi"}], CallOptions()
+            )
         finally:
             await router.aclose()
 
@@ -164,7 +171,7 @@ def test_unusable_token_counts_do_not_escape_as_a_raw_error():
 
 def test_oversized_token_count_still_reaches_a_real_journal(tmp_path):
     """The `1e400` guard only covered floats: a finite 30-digit count sailed through
-    into the insert, where a 64-bit column rejected it — and `_log_call` swallows
+    into the insert, where a 64-bit column rejected it — and the journal write swallows
     that, so a served call vanished from the journal without the caller noticing."""
 
     async def run():
@@ -212,7 +219,9 @@ def test_malformed_200_cools_and_fails_over_over_real_transport():
 
         router._http_client = _mock_client(handler)
         try:
-            result = await router.chat(make_ring(), [{"role": "user", "content": "hi"}])
+            result = await router.chat(
+                make_ring(), [{"role": "user", "content": "hi"}], CallOptions()
+            )
         finally:
             await router.aclose()
 
@@ -234,7 +243,9 @@ def test_invalid_json_over_real_transport_leaves_no_slot_leaked():
         router._http_client = _mock_client(lambda request: httpx.Response(200, text="not json"))
         try:
             with pytest.raises(NoLLMAvailableError):
-                await router.chat(make_ring(), [{"role": "user", "content": "hi"}], wait=0)
+                await router.chat(
+                    make_ring(), [{"role": "user", "content": "hi"}], CallOptions(wait=0)
+                )
         finally:
             await router.aclose()
         assert pool._slots["p1"].in_flight == 0
@@ -262,7 +273,7 @@ def test_cancelled_call_releases_the_slot():
 
         with patch(_PATCH, new=hang):
             task = asyncio.create_task(
-                router.chat(make_ring(), [{"role": "user", "content": "hi"}])
+                router.chat(make_ring(), [{"role": "user", "content": "hi"}], CallOptions())
             )
             await asyncio.sleep(0.05)
             task.cancel()
@@ -291,7 +302,7 @@ def test_host_timeout_around_the_call_releases_the_slot():
 
         with patch(_PATCH, new=hang), pytest.raises(TimeoutError):
             async with asyncio.timeout(0.05):
-                await router.chat(make_ring(), [{"role": "user", "content": "hi"}])
+                await router.chat(make_ring(), [{"role": "user", "content": "hi"}], CallOptions())
 
         assert pool._slots["p1"].in_flight == 0
         assert await asyncio.wait_for(pool.acquire(None, payable=frozenset({"K"})), 0.5) is cfg
@@ -306,7 +317,7 @@ def test_unexpected_exception_propagates_and_releases_the_slot():
         router = Router(pool, store)
         with patch(_PATCH, new=AsyncMock(side_effect=RuntimeError("planted bug"))):
             with pytest.raises(RuntimeError, match="planted bug"):
-                await router.chat(make_ring(), [{"role": "user", "content": "hi"}])
+                await router.chat(make_ring(), [{"role": "user", "content": "hi"}], CallOptions())
         assert pool._slots["p1"].in_flight == 0
         assert store.calls[0].error_detail == "RuntimeError"
         assert store.calls[0].cooldown_until is None

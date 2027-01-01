@@ -247,6 +247,117 @@ async def test_a_dead_shared_key_withdraws_the_model_from_every_shared_caller(
         assert (await broker.for_scope("bob").ask("hi")).text == "bob-key"
 
 
+class _Gated:
+    """Parks every provider call until it is let go, then answers 401 to a dead key."""
+
+    def __init__(self, *dead):
+        self._dead = dead
+        self.parked: asyncio.Queue[tuple[str, asyncio.Event]] = asyncio.Queue()
+
+    async def __call__(
+        self, config, api_key, messages, tools, *, client=None, timeout=None, params=None
+    ):
+        gate = asyncio.Event()
+        self.parked.put_nowait((api_key, gate))
+        await gate.wait()
+        if api_key in self._dead:
+            raise _http_status_error(401)
+        return api_key, None, None
+
+    async def start(self, caller, key):
+        """One call in flight on ``key``, and the gate that lets it finish."""
+        call = asyncio.create_task(caller.ask("hi", wait=0))
+        used, gate = await asyncio.wait_for(self.parked.get(), timeout=2.0)
+        assert used == key
+        return call, gate
+
+
+async def _rejected(call, gate):
+    gate.set()
+    with pytest.raises(NoLLMAvailableError):
+        await asyncio.wait_for(call, timeout=2.0)
+
+
+async def test_two_overlapping_rejections_of_a_private_key_leave_the_shared_one(
+    tmp_path, monkeypatch
+):
+    gated = _Gated("dead-key")
+    monkeypatch.setattr(_PATCH, gated)
+    broker = await _broker(tmp_path, {"KEY": "shared-key", "alice/KEY": "dead-key"})
+    async with broker:
+        alice = broker.for_scope("alice")
+        first = await gated.start(alice, "dead-key")
+        second = await gated.start(alice, "dead-key")
+        await _rejected(*first)
+        # The shared ring holds its value by now, as it does in a serving process.
+        shared, gate = await gated.start(broker.llms, "shared-key")
+        gate.set()
+        assert (await shared).text == "shared-key"
+        await _rejected(*second)
+
+        monkeypatch.setattr(_PATCH, _keys_used)
+        assert (await broker.llms.ask("hi", wait=0)).text == "shared-key"
+        assert (await broker.for_scope("bob").ask("hi", wait=0)).text == "shared-key"
+        with pytest.raises(NoLLMAvailableError):
+            await alice.ask("hi", wait=0)
+
+
+async def test_a_late_rejection_of_a_private_key_after_a_rebuild_leaves_the_shared_one(
+    tmp_path, monkeypatch
+):
+    gated = _Gated("dead-key")
+    monkeypatch.setattr(_PATCH, gated)
+    broker = await _broker(tmp_path, {"KEY": "shared-key", "alice/KEY": "dead-key"})
+    async with broker:
+        late = await gated.start(broker.for_scope("alice"), "dead-key")
+        await broker.rebuild()
+        shared, gate = await gated.start(broker.llms, "shared-key")
+        await _rejected(*late)
+        gate.set()
+        assert (await shared).text == "shared-key"
+
+        monkeypatch.setattr(_PATCH, _keys_used)
+        assert (await broker.llms.ask("hi", wait=0)).text == "shared-key"
+
+
+async def test_a_late_rejection_of_a_replaced_key_leaves_the_replacement(tmp_path, monkeypatch):
+    gated = _Gated("dead-key")
+    monkeypatch.setattr(_PATCH, gated)
+    broker = await _broker(tmp_path, {"KEY": "shared-key", "alice/KEY": "dead-key"})
+    async with broker:
+        alice = broker.for_scope("alice")
+        late = await gated.start(alice, "dead-key")
+        broker._secrets._mapping["alice/KEY"] = "fresh-key"
+        await broker.rebuild()
+        fresh, fresh_gate = await gated.start(alice, "fresh-key")
+        fresh_gate.set()
+        assert (await fresh).text == "fresh-key"
+
+        monkeypatch.setattr(_PATCH, _keys_used)
+        await _rejected(*late)
+        assert (await alice.ask("hi", wait=0)).text == "fresh-key"
+
+
+async def test_overlapping_rejections_of_the_shared_key_withdraw_it_for_everyone_paying_with_it(
+    tmp_path, monkeypatch
+):
+    gated = _Gated("dead-key")
+    monkeypatch.setattr(_PATCH, gated)
+    broker = await _broker(tmp_path, {"KEY": "dead-key", "bob/KEY": "bob-key"})
+    async with broker:
+        alice = await gated.start(broker.for_scope("alice"), "dead-key")
+        carol = await gated.start(broker.for_scope("carol"), "dead-key")
+        await _rejected(*alice)
+        await _rejected(*carol)
+
+        monkeypatch.setattr(_PATCH, _keys_used)
+        for caller in (broker.llms, broker.for_scope("alice"), broker.for_scope("dave")):
+            with pytest.raises(NoLLMAvailableError) as exc_info:
+                await caller.ask("hi", wait=0)
+            assert exc_info.value.reason == "no_keys"
+        assert (await broker.for_scope("bob").ask("hi")).text == "bob-key"
+
+
 # ── The broker's own verbs are the unscoped caller ───────────────────────────
 
 

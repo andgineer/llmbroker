@@ -18,7 +18,7 @@ from llmbroker.models import CallStatus
 DEFAULT_RATE_LIMIT_SEC = 60
 FAILOVER_ERRORS = (
     httpx.HTTPStatusError,
-    httpx.TransportError,
+    httpx.RequestError,
     InvalidProviderResponseError,
     OSError,
 )

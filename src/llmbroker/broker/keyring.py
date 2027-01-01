@@ -86,17 +86,16 @@ class KeyRing:
                 payable.add(ref)
         return frozenset(payable)
 
-    def forget(self, ref: str) -> None:
-        """Drop a value the provider has just rejected, in the ring that handed it
-        over, and remember which value it was — that is what a later rebuild compares
-        against to tell a replaced key from the same dead one."""
-        rejected = self._values.pop(ref, None)
-        if rejected is None:
-            if self._shared is not None:
-                self._shared.forget(ref)
-            return
-        self._missing.discard(ref)
-        self._rejected[ref] = rejected
+    def forget(self, ref: str, key: str) -> None:
+        """Withdraw ``key``, which the provider has just rejected, from the ring still
+        holding it; any other value stands. It is remembered, which is how a later
+        rebuild tells a replaced key from the same dead one."""
+        if self._values.get(ref) == key:
+            del self._values[ref]
+            self._missing.discard(ref)
+            self._rejected[ref] = key
+        elif self._shared is not None:
+            self._shared.forget(ref, key)
 
     async def refresh(self, known: frozenset[str] | None) -> None:
         """Forget every value read and take the rebuild's one listing of the store. A

@@ -10,6 +10,7 @@ import pytest
 from support import make_ring
 
 from llmbroker.broker.broker import AsyncBroker
+from llmbroker.broker.options import CallOptions
 from llmbroker.broker.pool import LLMPool
 from llmbroker.broker.result import CallReceipt
 from llmbroker.broker.router import Router
@@ -101,7 +102,7 @@ def _stream_response(content) -> httpx.Response:
 
 async def _drain(router: Router, **kwargs) -> list[str]:
     routed = router.stream(
-        make_ring(), [{"role": "user", "content": "hi"}], CallReceipt(), **kwargs
+        make_ring(), [{"role": "user", "content": "hi"}], CallReceipt(), CallOptions(**kwargs)
     )
     async with aclosing(routed) as deltas:
         return [d async for d in deltas]
@@ -119,7 +120,7 @@ def test_a_normal_stop_is_the_answer(finish):
     async def run():
         router = await _router(store, "a", "b")
         _mount(router, lambda _r: httpx.Response(200, json=_completion("whole", finish)))
-        return await router.chat(make_ring(), [{"role": "user", "content": "hi"}])
+        return await router.chat(make_ring(), [{"role": "user", "content": "hi"}], CallOptions())
 
     result = asyncio.run(run())
     assert (result.text, result.llm_name) == ("whole", "a")
@@ -139,7 +140,7 @@ def test_an_abnormal_stop_fails_over_and_the_row_names_it(finish):
     async def run():
         router = await _router(store, "a", "b")
         _mount(router, handler)
-        return await router.chat(make_ring(), [{"role": "user", "content": "hi"}])
+        return await router.chat(make_ring(), [{"role": "user", "content": "hi"}], CallOptions())
 
     result = asyncio.run(run())
     assert (result.text, result.llm_name) == ("whole", "b")
@@ -201,7 +202,9 @@ def test_an_abnormal_stop_after_deltas_ends_an_ordinary_stream_without_splicing(
         router = await _router(store, "a", "b")
         _mount(router, lambda _r: _stream_response(_sse("Привет! От", finish="content_filter")))
         seen: list[str] = []
-        routed = router.stream(make_ring(), [{"role": "user", "content": "hi"}], CallReceipt())
+        routed = router.stream(
+            make_ring(), [{"role": "user", "content": "hi"}], CallReceipt(), CallOptions()
+        )
         async with aclosing(routed) as deltas:
             with pytest.raises(StreamInterruptedError):
                 async for delta in deltas:

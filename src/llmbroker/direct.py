@@ -41,6 +41,19 @@ class _Report:
     itself would make a cycle, and dropping the stream would no longer close it."""
 
     usage: Usage | None = None
+    answered: bool = False
+
+    def add(self, delta: str, usage: Usage | None) -> None:
+        self.usage = merge_usage(self.usage, usage)
+        self.answered = self.answered or bool(delta)
+
+    def require_answer(self, model: str) -> None:
+        if not self.answered:
+            raise empty_answer_error(model, NO_DELTA)
+
+    def add_to_error(self, exc: InvalidProviderResponseError) -> None:
+        """Leave the error and the stream carrying the same counts."""
+        exc.usage = self.usage = merge_usage(self.usage, exc.usage)
 
 
 class AsyncDirectStream(AsyncIterator[str]):
@@ -205,17 +218,14 @@ class AsyncDirectClient:
                 if resp.status_code >= ERROR_FLOOR:
                     detail = (await resp.aread()).decode(errors="replace")[:DETAIL_SNIPPET]
                     raise provider_error(resp.status_code, detail, resp.headers)
-                produced = False
                 async for chunk in aiter_chat_chunks(resp, self._model, self._wire):
                     delta, usage, _ = parse_stream_chunk(chunk, self._model, self._wire)
-                    report.usage = merge_usage(report.usage, usage)
+                    report.add(delta, usage)
                     if delta:
-                        produced = True
                         yield delta
-                if not produced:
-                    raise empty_answer_error(self._model, NO_DELTA)
+                report.require_answer(self._model)
         except InvalidProviderResponseError as exc:
-            exc.usage = report.usage = merge_usage(report.usage, exc.usage)
+            report.add_to_error(exc)
             raise
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError("direct stream timed out") from exc
@@ -334,17 +344,14 @@ class DirectClient:
                 if resp.status_code >= ERROR_FLOOR:
                     detail = resp.read().decode(errors="replace")[:DETAIL_SNIPPET]
                     raise provider_error(resp.status_code, detail, resp.headers)
-                produced = False
                 for chunk in iter_chat_chunks(resp, self._model, self._wire):
                     delta, usage, _ = parse_stream_chunk(chunk, self._model, self._wire)
-                    report.usage = merge_usage(report.usage, usage)
+                    report.add(delta, usage)
                     if delta:
-                        produced = True
                         yield delta
-                if not produced:
-                    raise empty_answer_error(self._model, NO_DELTA)
+                report.require_answer(self._model)
         except InvalidProviderResponseError as exc:
-            exc.usage = report.usage = merge_usage(report.usage, exc.usage)
+            report.add_to_error(exc)
             raise
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError("direct stream timed out") from exc

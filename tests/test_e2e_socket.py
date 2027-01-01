@@ -23,10 +23,13 @@ _COMPLETION = {"choices": [{"message": {"role": "assistant", "content": "answere
 
 
 class _Server:
-    """A minimal HTTP/1.1 endpoint on a loopback port, driven by ``responder``."""
+    """A minimal HTTP/1.1 endpoint on a loopback port, driven by ``responder``. Replies
+    past the first ``answers`` are held until ``stop``."""
 
-    def __init__(self, responder) -> None:
+    def __init__(self, responder, answers: int | None = None) -> None:
         self._responder = responder
+        self._answers = answers
+        self._stopping = asyncio.Event()
         self._server: asyncio.Server | None = None
         self.requests = 0
 
@@ -39,6 +42,7 @@ class _Server:
         self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
 
     async def stop(self) -> None:
+        self._stopping.set()
         if self._server is not None:
             self._server.close()
             await self._server.wait_closed()
@@ -51,7 +55,10 @@ class _Server:
                 if length:
                     await reader.readexactly(length)
                 self.requests += 1
-                writer.write(self._responder(self.requests))
+                nth = self.requests
+                if self._answers is not None and nth > self._answers:
+                    await self._stopping.wait()
+                writer.write(self._responder(nth))
                 await writer.drain()
         except (asyncio.IncompleteReadError, ConnectionResetError):
             pass
@@ -101,7 +108,8 @@ def _write_registry(tmp_path, port_a: int, port_b: int):
 
 
 async def test_rate_limited_model_fails_over_then_returns_after_its_cooldown(tmp_path):
-    server_a, server_b = _Server(_rate_limited_once), _Server(_always_ok)
+    # a returning model is raced against b, so b holds its reply for a to win on any machine
+    server_a, server_b = _Server(_rate_limited_once), _Server(_always_ok, answers=1)
     await server_a.start()
     await server_b.start()
     try:
@@ -119,9 +127,9 @@ async def test_rate_limited_model_fails_over_then_returns_after_its_cooldown(tmp
 
             await asyncio.sleep(1.1)  # the provider's own Retry-After, not a tuning knob
 
-            second = await broker.ask("hi")
+            second = await asyncio.wait_for(broker.ask("hi"), timeout=10)
             assert second.text == "answered"
-            assert second.llm_name == "a"  # curated order puts a first again
+            assert second.llm_name == "a"  # a is back in use
         assert server_a.requests == 2
     finally:
         await server_a.stop()

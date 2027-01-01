@@ -13,11 +13,14 @@ import httpx
 import pytest
 from support import CLOCK_SLACK, make_ring
 
+from llmbroker import chat
 from llmbroker.broker.learning import Learner
+from llmbroker.broker.options import CallOptions
 from llmbroker.broker.pool import LLMPool
 from llmbroker.broker.result import CallReceipt
 from llmbroker.broker.router import Router
 from llmbroker.exceptions import (
+    LLMRequestError,
     LLMTimeoutError,
     NoLLMAvailableError,
     StreamInterruptedError,
@@ -74,7 +77,7 @@ def _stream(router: Router, receipt: CallReceipt | None = None, **kwargs):
         make_ring(),
         [{"role": "user", "content": "hi"}],
         receipt if receipt is not None else CallReceipt(),
-        **kwargs,
+        CallOptions(**kwargs),
     )
 
 
@@ -340,6 +343,116 @@ def test_a_slow_consumer_does_not_inflate_the_journaled_budget():
 
     (row,) = asyncio.run(run())
     assert row.budget_ms == pytest.approx(300, abs=50)
+
+
+# ── a provider that stalls is not a budget that ran out ──────────────────────
+
+_CEILING = 0.2
+
+
+async def _stalls_after_text():
+    yield _delta("one")
+    await asyncio.Event().wait()
+
+
+async def _stall(monkeypatch, body, *, wait, reading=0.0):
+    """Read one stalling model under a shortened HTTP ceiling; what it raised and left."""
+    monkeypatch.setattr(chat, "HTTP_TIMEOUT", _CEILING)
+    router, pool, store = await _router("a")
+    _mount(router, _responder(body))
+    seen: list[str] = []
+    with pytest.raises(LLMRequestError) as excinfo:
+        async with asyncio.timeout(5):
+            async for delta in _stream(router, wait=wait):
+                seen.append(delta)
+                await asyncio.sleep(reading)
+    (row,) = store.rows
+    assert pool._slots["a"].in_flight == 0
+    return seen, excinfo.value, row, pool.state("a").phase
+
+
+@pytest.mark.parametrize("reading", [0.0, 0.3], ids=["prompt", "paused"])
+@pytest.mark.parametrize("wait", [None, 5.0], ids=["no-budget", "longer-budget"])
+async def test_a_stall_after_text_inside_the_budget_is_the_providers(monkeypatch, wait, reading):
+    seen, error, row, phase = await _stall(
+        monkeypatch, _stalls_after_text, wait=wait, reading=reading
+    )
+    assert seen == ["one"]
+    assert isinstance(error, StreamInterruptedError)
+    assert phase is LifecyclePhase.COOLING
+    assert row.status is CallStatus.ERROR
+    assert row.budget_ms is None
+
+
+@pytest.mark.parametrize("reading", [0.0, 0.3], ids=["prompt", "paused"])
+async def test_a_stall_after_text_past_a_shorter_budget_is_a_miss(monkeypatch, reading):
+    seen, error, row, phase = await _stall(
+        monkeypatch, _stalls_after_text, wait=0.1, reading=reading
+    )
+    assert seen == ["one"]
+    assert isinstance(error, LLMTimeoutError)
+    assert phase is LifecyclePhase.AVAILABLE
+    assert row.budget_ms is not None and 0 < row.budget_ms <= 100
+
+
+@pytest.mark.parametrize(
+    ("wait", "missed"),
+    [(0.1, True), (None, False), (0.5, False)],
+    ids=["shorter-budget", "no-budget", "longer-budget"],
+)
+async def test_a_stall_before_text_cools_whichever_clock_ran_out(monkeypatch, wait, missed):
+    seen, error, row, phase = await _stall(monkeypatch, _silent, wait=wait)
+    assert seen == []
+    assert isinstance(error, NoLLMAvailableError)
+    assert error.reason == "timeout"
+    assert phase is LifecyclePhase.COOLING
+    assert (row.budget_ms is not None) is missed
+
+
+async def test_a_reader_slower_than_the_ceiling_still_gets_the_whole_answer(monkeypatch):
+    monkeypatch.setattr(chat, "HTTP_TIMEOUT", _CEILING)
+    router, _, store = await _router("a")
+    _mount(router, _responder(_prompt_body))
+    seen: list[str] = []
+    async for delta in _stream(router, wait=5.0):
+        seen.append(delta)
+        await asyncio.sleep(0.3)
+    assert seen == ["one", "two", "three"]
+    assert [row.status for row in store.rows] == [CallStatus.OK]
+
+
+# ── the body of an error is provider time too ────────────────────────────────
+
+
+async def test_a_blocked_error_body_ends_at_the_budget():
+    router, pool, store = await _router("a")
+    _mount(router, lambda _r: httpx.Response(429, content=_silent()))
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    with pytest.raises(NoLLMAvailableError) as excinfo:
+        await asyncio.wait_for(_drain(router, wait=0.2), timeout=3.0)
+    assert 0.2 - CLOCK_SLACK <= loop.time() - started < 2.0
+    assert excinfo.value.reason == "timeout"
+    assert len(store.rows) == 1
+    assert pool._slots["a"].in_flight == 0
+
+
+async def test_a_prompt_error_body_keeps_its_status_text_and_retry_after():
+    async def refusal():
+        yield b"slow "
+        yield b"down"
+
+    router, _, store = await _router("a")
+    _mount(router, lambda _r: httpx.Response(429, content=refusal(), headers={"Retry-After": "30"}))
+    with pytest.raises(NoLLMAvailableError):
+        await _drain(router, wait=2.0)
+    (row,) = store.rows
+    assert (row.status, row.http_status, row.error_detail) == (
+        CallStatus.RATE_LIMITED,
+        429,
+        "slow down",
+    )
+    assert (row.cooldown_until - row.ts).total_seconds() == pytest.approx(30, abs=1)
 
 
 # ── one budget, several lanes ────────────────────────────────────────────────

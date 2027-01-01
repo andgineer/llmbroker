@@ -362,7 +362,7 @@ async def test_a_key_rejected_during_a_sync_does_not_lose_the_new_model_list(tmp
             if ref == "A" and self.ring is not None:
                 ring, self.ring = self.ring, None
                 assert await ring.resolve("B") == "b"
-                ring.forget("B")
+                ring.forget("B", "b")
             return await super().resolve(ref)
 
     secrets = _RejectsMidRead({"A": "a", "B": "b", "NEW": "new"})
@@ -373,7 +373,7 @@ async def test_a_key_rejected_during_a_sync_does_not_lose_the_new_model_list(tmp
         await broker.ensure_pool()
         ring = broker._shared_ring
         await ring.payable(["A", "B"])
-        ring.forget("A")
+        ring.forget("A", "a")
 
         served[0] += entry.format("NEW")
         secrets.ring = ring

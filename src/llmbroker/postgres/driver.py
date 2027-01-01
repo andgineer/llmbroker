@@ -1,4 +1,4 @@
-"""Postgres ``Driver``: renders DDL and DML from ``backends.spec.TABLES``. Schema
+"""Postgres ``Driver``: issues what ``backends.sql`` renders for its dialect. Schema
 policy — create-if-missing, fail fast on a version-marker mismatch — is in
 ``rules/backends.md``."""
 
@@ -8,18 +8,22 @@ from datetime import datetime
 
 import asyncpg
 
+from llmbroker.backends import sql
 from llmbroker.backends.driver import Key, Row
-from llmbroker.backends.spec import SCHEMA_VERSION, TABLES, TableSpec
-from llmbroker.exceptions import SchemaVersionError
-from llmbroker.journal_policy import KIND_CALL, KIND_QUALITY
+from llmbroker.backends.spec import SCHEMA_VERSION, TABLES, TableSpec, check_schema_version
+from llmbroker.backends.sql import SqlDialect
 
-_SQL_TYPES = {
-    "text": "TEXT",
-    "int": "INTEGER",
-    "real": "DOUBLE PRECISION",
-    "json": "JSONB",
-    "timestamp": "TIMESTAMPTZ",
-}
+_DIALECT = SqlDialect(
+    types={
+        "text": "TEXT",
+        "int": "INTEGER",
+        "real": "DOUBLE PRECISION",
+        "json": "JSONB",
+        "timestamp": "TIMESTAMPTZ",
+    },
+    placeholder=lambda index: f"${index}",
+    json_cast="::jsonb",
+)
 
 _CREATE_VERSION_TABLE = """\
 CREATE TABLE IF NOT EXISTS llmbroker_schema_version (
@@ -52,46 +56,22 @@ def _decode(value: object, col_type: str) -> object:
     return value
 
 
-def _encode_row(row: Row, spec: TableSpec) -> dict[str, object]:
-    return {col: _encode(row.get(col), ty) for col, ty in spec.columns.items()}
+def _encode_row(row: Row, spec: TableSpec) -> list[object]:
+    return [_encode(row.get(col), ty) for col, ty in spec.columns.items()]
 
 
 def _decode_row(record: asyncpg.Record, spec: TableSpec) -> Row:
     return {col: _decode(record[col], ty) for col, ty in spec.columns.items()}
 
 
-def _placeholder(index: int, col_type: str) -> str:
-    return f"${index}::jsonb" if col_type == "json" else f"${index}"
-
-
-def _create_table_sql(spec: TableSpec) -> str:
-    columns = ", ".join(f"{col} {_SQL_TYPES[ty]}" for col, ty in spec.columns.items())
-    return f"CREATE TABLE IF NOT EXISTS {spec.name} ({columns})"
-
-
 async def _apply_ddl(conn: asyncpg.pool.PoolConnectionProxy) -> None:
     await conn.execute(_CREATE_VERSION_TABLE)
     row = await conn.fetchrow("SELECT version FROM llmbroker_schema_version WHERE id = 1")
     current = int(row["version"]) if row else 0
-    if current not in (0, SCHEMA_VERSION):
-        raise SchemaVersionError(
-            f"llmbroker schema version {current} found, this release expects"
-            f" {SCHEMA_VERSION} — drop the llmbroker_* tables and restart"
-            " (export registry/secrets/calls first if you need them)",
-            found=current,
-            expected=SCHEMA_VERSION,
-        )
+    check_schema_version(current, "tables")
     for spec in TABLES.values():
-        await conn.execute(_create_table_sql(spec))
-        if spec.key:
-            cols = ", ".join(spec.key)
-            await conn.execute(
-                f"CREATE UNIQUE INDEX IF NOT EXISTS {spec.name}_unique ON {spec.name}({cols})",
-            )
-        for idx_cols in spec.indexes:
-            idx_name = f"{spec.name}_idx_{'_'.join(idx_cols)}"
-            cols = ", ".join(idx_cols)
-            await conn.execute(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {spec.name}({cols})")
+        for statement in sql.create_statements(spec, _DIALECT):
+            await conn.execute(statement)
     if current == 0:
         await conn.execute(_UPSERT_VERSION, SCHEMA_VERSION)
 
@@ -128,19 +108,15 @@ class PostgresDriver:
     async def fetch(self, table: str) -> list[Row]:
         spec = TABLES[table]
         await self.ensure_schema()
-        cols = ", ".join(spec.columns)
-        order = ", ".join(spec.key) if spec.key else cols
         async with self._pool.acquire() as conn:
-            records = await conn.fetch(f"SELECT {cols} FROM {spec.name} ORDER BY {order}")  # noqa: S608
+            records = await conn.fetch(sql.select_all(spec))
         return [_decode_row(r, spec) for r in records]
 
     async def get(self, table: str, key: Key) -> Row | None:
         spec = TABLES[table]
         await self.ensure_schema()
-        cols = ", ".join(spec.columns)
-        where = " AND ".join(f"{k} = ${i}" for i, k in enumerate(spec.key, start=1))
         async with self._pool.acquire() as conn:
-            record = await conn.fetchrow(f"SELECT {cols} FROM {spec.name} WHERE {where}", *key)  # noqa: S608
+            record = await conn.fetchrow(sql.select_by_key(spec, _DIALECT), *key)
         return _decode_row(record, spec) if record is not None else None
 
     async def upsert(self, table: str, key: Key, row: Row) -> None:  # noqa: ARG002
@@ -148,36 +124,21 @@ class PostgresDriver:
         carries its own key-column values, which ON CONFLICT matches against."""
         spec = TABLES[table]
         await self.ensure_schema()
-        encoded = _encode_row(row, spec)
-        cols = list(spec.columns)
-        placeholders = ", ".join(_placeholder(i, spec.columns[c]) for i, c in enumerate(cols, 1))
-        conflict = ", ".join(spec.key)
-        updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in cols if c not in spec.key)
-        # Identifiers below come from the fixed internal TableSpec, not user input.
-        query = (
-            f"INSERT INTO {spec.name} ({', '.join(cols)}) VALUES ({placeholders})"  # noqa: S608
-            f" ON CONFLICT ({conflict}) DO UPDATE SET {updates}"
-        )
         async with self._pool.acquire() as conn:
-            await conn.execute(query, *(encoded[c] for c in cols))
+            await conn.execute(sql.upsert(spec, _DIALECT), *_encode_row(row, spec))
 
     async def delete(self, table: str, key: Key) -> bool:
         spec = TABLES[table]
         await self.ensure_schema()
-        where = " AND ".join(f"{k} = ${i}" for i, k in enumerate(spec.key, start=1))
         async with self._pool.acquire() as conn:
-            result = await conn.execute(f"DELETE FROM {spec.name} WHERE {where}", *key)  # noqa: S608
+            result = await conn.execute(sql.delete_by_key(spec, _DIALECT), *key)
         return result.split()[-1] != "0"
 
     async def append(self, table: str, row: Row) -> None:
         spec = TABLES[table]
         await self.ensure_schema()
-        encoded = _encode_row(row, spec)
-        cols = list(spec.columns)
-        placeholders = ", ".join(_placeholder(i, spec.columns[c]) for i, c in enumerate(cols, 1))
-        query = f"INSERT INTO {spec.name} ({', '.join(cols)}) VALUES ({placeholders})"  # noqa: S608
         async with self._pool.acquire() as conn:
-            await conn.execute(query, *(encoded[c] for c in cols))
+            await conn.execute(sql.insert(spec, _DIALECT), *_encode_row(row, spec))
 
     async def journal_view(
         self,
@@ -187,42 +148,16 @@ class PostgresDriver:
     ) -> list[Row]:
         spec = TABLES["calls"]
         await self.ensure_schema()
-        cols = ", ".join(f"c.{col}" for col in spec.columns)
-        # The correlated subquery runs once per returned row, so it keeps the page at
-        # exactly ``limit`` calls and makes "newest rating wins" free.
-        params: list[object] = [KIND_QUALITY]
-        score = (
-            f"(SELECT q.quality_score FROM {spec.name} q"  # noqa: S608
-            f" WHERE q.kind = ${len(params)} AND q.call_id = c.id"
-            " ORDER BY q.called_at DESC LIMIT 1) AS score"
-        )
-        params.append(KIND_CALL)
-        conditions = [f"c.kind = ${len(params)}"]
-        if match:
-            for k, v in match.items():
-                if v is None:
-                    conditions.append(f"c.{k} IS NULL")
-                else:
-                    params.append(v)
-                    conditions.append(f"c.{k} = ${len(params)}")
-        if since is not None:
-            params.append(since)
-            conditions.append(f"c.called_at >= ${len(params)}")
-        where = " WHERE " + " AND ".join(conditions)
-        params.append(limit)
+        query, params = sql.journal_view(spec, _DIALECT, limit=limit, match=match, since=since)
         async with self._pool.acquire() as conn:
-            records = await conn.fetch(
-                f"SELECT {cols}, {score} FROM {spec.name} c{where}"  # noqa: S608
-                f" ORDER BY c.called_at DESC LIMIT ${len(params)}",
-                *params,
-            )
+            records = await conn.fetch(query, *params)
         return [{**_decode_row(r, spec), "score": r["score"]} for r in records]
 
     async def purge(self, table: str, before: datetime) -> int:
         spec = TABLES[table]
         await self.ensure_schema()
         async with self._pool.acquire() as conn:
-            result = await conn.execute(f"DELETE FROM {spec.name} WHERE called_at < $1", before)  # noqa: S608
+            result = await conn.execute(sql.purge(spec, _DIALECT), before)
         return int(result.split()[-1])
 
     async def aclose(self) -> None:

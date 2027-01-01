@@ -1,6 +1,5 @@
 """Per-call result handle and the live per-LLM view returned by the broker."""
 
-import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
@@ -16,6 +15,9 @@ ObserveQuality = Callable[[str, str | None, str, float], None]
 
 
 class _StreamSource(Protocol):
+    @property
+    def closed(self) -> bool: ...
+
     def __aiter__(self) -> AsyncIterator[str]: ...
 
     async def __anext__(self) -> str: ...
@@ -24,8 +26,6 @@ class _StreamSource(Protocol):
 
     async def aclose(self) -> None: ...
 
-
-StreamStart = Callable[[], Awaitable[_StreamSource]]
 
 logger = logging.getLogger("llmbroker.broker")
 
@@ -156,14 +156,13 @@ class StreamHandle(RoutedCall):
 
     def __init__(  # noqa: PLR0913
         self,
-        start: StreamStart,
+        source: _StreamSource,
         receipt: CallReceipt,
         *,
         operation: str | None,
         store: StoreProtocol,
         scope: str | None,
         observe_quality: ObserveQuality | None,
-        on_close: Callable[["StreamHandle"], None] | None = None,
     ) -> None:
         super().__init__(
             receipt,
@@ -172,20 +171,15 @@ class StreamHandle(RoutedCall):
             scope=scope,
             observe_quality=observe_quality,
         )
-        self._start = start
-        self._source: _StreamSource | None = None
-        self._active: asyncio.Task[object] | None = None
-        self._closed = False
-        self._cleanup: asyncio.Task[None] | None = None
-        self._on_close = on_close
+        self._source = source
 
     @property
     def closed(self) -> bool:
-        """Whether this stream was closed, by its owner or by the broker."""
-        return self._closed
+        """Whether this stream is over: closed by its owner or the broker, or failed."""
+        return self._source.closed
 
     async def __aenter__(self) -> "StreamHandle":
-        if self._closed:
+        if self.closed:
             raise RuntimeError("the stream is closed")
         return self
 
@@ -196,56 +190,15 @@ class StreamHandle(RoutedCall):
         return self
 
     async def __anext__(self) -> str:
-        if self._closed:
-            raise StopAsyncIteration
-        if self._active is not None:
-            raise RuntimeError("the stream already has an active pull or continuation")
-        task = cast("asyncio.Task[object]", asyncio.current_task())
-        self._active = task
-        try:
-            if self._source is None:
-                self._source = await self._start()
-            return await anext(self._source)
-        finally:
-            if self._active is task:
-                self._active = None
+        return await anext(self._source)
 
     async def another(self) -> AsyncResult | None:
         """Return the next complete answer from this routed call, or ``None``."""
-        if self._closed:
-            raise RuntimeError("the stream is closed")
-        if self._active is not None:
-            raise RuntimeError("the stream already has an active pull or continuation")
-        if self._source is None:
-            raise RuntimeError("another answer requires a complete initial answer")
-        task = cast("asyncio.Task[object]", asyncio.current_task())
-        self._active = task
-        try:
-            return await self._source.another()
-        finally:
-            if self._active is task:
-                self._active = None
+        return await self._source.another()
 
     async def aclose(self) -> None:
         """Close all provider work and await its settlement."""
-        if self._cleanup is None:
-            self._closed = True
-            self._cleanup = asyncio.create_task(self._close())
-        await asyncio.shield(self._cleanup)
-
-    async def _close(self) -> None:
-        active = self._active
-        if active is not None:
-            active.cancel()
-            await asyncio.gather(active, return_exceptions=True)
-        try:
-            if self._source is not None:
-                await self._source.aclose()
-                self._source = None
-        finally:
-            if self._on_close is not None:
-                self._on_close(self)
-                self._on_close = None
+        await self._source.aclose()
 
 
 class AsyncLLM:

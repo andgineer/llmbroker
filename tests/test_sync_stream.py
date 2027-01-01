@@ -604,6 +604,101 @@ def test_a_close_from_another_thread_ends_a_blocked_pull(tmp_path, closer):
         broker.close()
 
 
+@pytest.mark.parametrize("closer", ["stream", "broker"])
+def test_a_close_from_another_thread_ends_a_reader_in_its_with_block(tmp_path, closer):
+    provider = _Held()
+    broker = _broker(tmp_path, provider, "a", parallel=1)
+    stream = broker.stream("hi")
+    got: list[str] = []
+
+    def read() -> None:
+        with stream:
+            for delta in stream:
+                got.append(delta)
+        got.append("end")
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    deadline = time.monotonic() + 5.0
+    while not got and time.monotonic() < deadline:
+        time.sleep(0.005)
+    target = stream if closer == "stream" else broker
+    closing = threading.Thread(target=target.close, daemon=True)
+    closing.start()
+    for thread in (closing, reader):
+        thread.join(timeout=5.0)
+        assert not thread.is_alive()
+    assert got == ["one", "end"]
+    assert provider.bodies[0].closed.is_set()
+    assert not broker._async._streams
+    broker.close()
+
+
+def test_a_close_from_another_thread_waits_for_a_failed_stream_to_settle(tmp_path):
+    """The reader's failure has ended the stream, and the recovery lane beside it still
+    owes its row: a close made then returns only once that row is written."""
+    writing, write = threading.Event(), threading.Event()
+
+    class SlowStore(FileStore):
+        async def record(self, call) -> None:
+            if call.status is CallStatus.SUPERSEDED:
+                writing.set()
+                await _until(write)
+            await super().record(call)
+
+    class Dies(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield _delta("one")
+            raise httpx.ReadError("dropped")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = Dies() if request.url.host == "a" else _Body(hold=True)
+        return httpx.Response(200, stream=body, headers=_SSE_HEADERS)
+
+    async def recovering(pool) -> None:
+        await pool.cool_down(pool.members("balanced")["a"], 0.01)
+        await asyncio.sleep(0.05)
+
+    store = SlowStore(tmp_path / "store")
+    with _broker(tmp_path, handler, "a", "b", store=store) as broker:
+        broker.ensure_pool()
+        broker._run(recovering(broker._async._pool))
+        stream = broker.stream("hi")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            reader = pool.submit(list, stream)
+            try:
+                assert writing.wait(timeout=5.0)
+                closing = pool.submit(stream.close)
+                with pytest.raises(TimeoutError):
+                    closing.result(timeout=0.1)
+            finally:
+                write.set()
+            closing.result(timeout=5.0)
+            assert {row.llm_name for row in broker.calls(limit=10)} == {"a", "b"}
+            with pytest.raises(StreamInterruptedError):
+                reader.result(timeout=5.0)
+
+
+def test_invalid_racing_options_are_refused_where_a_sync_stream_is_made(tmp_path):
+    with (
+        _broker(tmp_path, _answers("x"), "a") as broker,
+        pytest.raises(ValueError, match="fastest_of"),
+    ):
+        broker.stream("hi", fastest_of=0)
+
+
+def test_a_sync_stream_that_failed_to_start_is_closed(tmp_path):
+    with _broker(tmp_path, _answers("x"), "a", secrets=DictSecrets({})) as broker:
+        stream = broker.stream("hi")
+        with pytest.raises(NoLLMAvailableError):
+            next(stream)
+        assert not broker._async._streams
+        assert list(stream) == []
+        stream.close()
+        with pytest.raises(RuntimeError, match="the stream is closed"), stream:
+            pass
+
+
 class _Slow(httpx.AsyncByteStream):
     async def __aiter__(self):
         for d in ("a", "b", "c"):

@@ -1,4 +1,4 @@
-"""SQLite ``Driver``: renders DDL and DML from ``backends.spec.TABLES``. Schema
+"""SQLite ``Driver``: issues what ``backends.sql`` renders for its dialect. Schema
 policy — create-if-missing, fail fast on a version-marker mismatch — is in
 ``rules/backends.md``."""
 
@@ -10,12 +10,15 @@ from pathlib import Path
 
 import aiosqlite
 
+from llmbroker.backends import sql
 from llmbroker.backends.driver import Key, Row
-from llmbroker.backends.spec import SCHEMA_VERSION, TABLES, TableSpec
-from llmbroker.exceptions import SchemaVersionError
-from llmbroker.journal_policy import KIND_CALL, KIND_QUALITY
+from llmbroker.backends.spec import SCHEMA_VERSION, TABLES, TableSpec, check_schema_version
+from llmbroker.backends.sql import SqlDialect
 
-_SQL_TYPES = {"text": "TEXT", "int": "INTEGER", "real": "REAL", "json": "TEXT", "timestamp": "TEXT"}
+_DIALECT = SqlDialect(
+    types={"text": "TEXT", "int": "INTEGER", "real": "REAL", "json": "TEXT", "timestamp": "TEXT"},
+    placeholder=lambda _index: "?",
+)
 
 _VERSION_TABLE = "llmbroker_schema_version"
 
@@ -64,17 +67,12 @@ def _decode(value: object, col_type: str) -> object:
     return value
 
 
-def _encode_row(row: Row, spec: TableSpec) -> dict[str, object]:
-    return {col: _encode(row.get(col), ty) for col, ty in spec.columns.items()}
+def _encode_row(row: Row, spec: TableSpec) -> list[object]:
+    return [_encode(row.get(col), ty) for col, ty in spec.columns.items()]
 
 
 def _decode_row(values: tuple, spec: TableSpec) -> Row:
     return {col: _decode(v, spec.columns[col]) for col, v in zip(spec.columns, values, strict=True)}
-
-
-def _create_table_sql(spec: TableSpec) -> str:
-    columns = ", ".join(f"{col} {_SQL_TYPES[ty]}" for col, ty in spec.columns.items())
-    return f"CREATE TABLE IF NOT EXISTS {spec.name} ({columns})"
 
 
 async def _has_table(db: aiosqlite.Connection, name: str) -> bool:
@@ -116,26 +114,11 @@ async def _apply_ddl(db: aiosqlite.Connection) -> None:
     if not marker_table and await _has_store_tables(db):
         legacy = await _header_version(db)
     current = marker if marker is not None else legacy
-    if current not in (0, SCHEMA_VERSION):
-        raise SchemaVersionError(
-            f"llmbroker schema version {current} found, this release expects"
-            f" {SCHEMA_VERSION} — drop the llmbroker_* tables and restart"
-            " (export registry/secrets/calls first if you need them)",
-            found=current,
-            expected=SCHEMA_VERSION,
-        )
+    check_schema_version(current, "tables")
     await db.execute(_CREATE_VERSION_TABLE)
     for spec in TABLES.values():
-        await db.execute(_create_table_sql(spec))
-        if spec.key:
-            cols = ", ".join(spec.key)
-            await db.execute(
-                f"CREATE UNIQUE INDEX IF NOT EXISTS {spec.name}_unique ON {spec.name}({cols})",
-            )
-        for idx_cols in spec.indexes:
-            idx_name = f"{spec.name}_idx_{'_'.join(idx_cols)}"
-            cols = ", ".join(idx_cols)
-            await db.execute(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {spec.name}({cols})")
+        for statement in sql.create_statements(spec, _DIALECT):
+            await db.execute(statement)
     if marker is None:
         await db.execute(_UPSERT_VERSION, (SCHEMA_VERSION,))
     if legacy:
@@ -186,22 +169,15 @@ class SqliteDriver:
     async def fetch(self, table: str) -> list[Row]:
         spec = TABLES[table]
         await self.ensure_schema()
-        cols = ", ".join(spec.columns)
-        order = ", ".join(spec.key) if spec.key else cols
-        query = f"SELECT {cols} FROM {spec.name} ORDER BY {order}"  # noqa: S608
         async with self._connection() as db:
-            rows = await (await db.execute(query)).fetchall()
+            rows = await (await db.execute(sql.select_all(spec))).fetchall()
         return [_decode_row(r, spec) for r in rows]
 
     async def get(self, table: str, key: Key) -> Row | None:
         spec = TABLES[table]
         await self.ensure_schema()
-        cols = ", ".join(spec.columns)
-        where = " AND ".join(f"{k} = ?" for k in spec.key)
         async with self._connection() as db:
-            row = await (
-                await db.execute(f"SELECT {cols} FROM {spec.name} WHERE {where}", key)  # noqa: S608
-            ).fetchone()
+            row = await (await db.execute(sql.select_by_key(spec, _DIALECT), key)).fetchone()
         return _decode_row(row, spec) if row is not None else None
 
     async def upsert(self, table: str, key: Key, row: Row) -> None:  # noqa: ARG002
@@ -209,38 +185,23 @@ class SqliteDriver:
         carries its own key-column values, which ON CONFLICT matches against."""
         spec = TABLES[table]
         await self.ensure_schema()
-        encoded = _encode_row(row, spec)
-        cols = list(spec.columns)
-        placeholders = ", ".join("?" for _ in cols)
-        conflict = ", ".join(spec.key)
-        updates = ", ".join(f"{c} = excluded.{c}" for c in cols if c not in spec.key)
-        # Identifiers below come from the fixed internal TableSpec, not user input.
-        query = (
-            f"INSERT INTO {spec.name} ({', '.join(cols)}) VALUES ({placeholders})"  # noqa: S608
-            f" ON CONFLICT({conflict}) DO UPDATE SET {updates}"
-        )
         async with self._connection() as db:
-            await db.execute(query, [encoded[c] for c in cols])
+            await db.execute(sql.upsert(spec, _DIALECT), _encode_row(row, spec))
             await db.commit()
 
     async def delete(self, table: str, key: Key) -> bool:
         spec = TABLES[table]
         await self.ensure_schema()
-        where = " AND ".join(f"{k} = ?" for k in spec.key)
         async with self._connection() as db:
-            cursor = await db.execute(f"DELETE FROM {spec.name} WHERE {where}", key)  # noqa: S608
+            cursor = await db.execute(sql.delete_by_key(spec, _DIALECT), key)
             await db.commit()
             return cursor.rowcount > 0
 
     async def append(self, table: str, row: Row) -> None:
         spec = TABLES[table]
         await self.ensure_schema()
-        encoded = _encode_row(row, spec)
-        cols = list(spec.columns)
-        placeholders = ", ".join("?" for _ in cols)
-        query = f"INSERT INTO {spec.name} ({', '.join(cols)}) VALUES ({placeholders})"  # noqa: S608
         async with self._connection() as db:
-            await db.execute(query, [encoded[c] for c in cols])
+            await db.execute(sql.insert(spec, _DIALECT), _encode_row(row, spec))
             await db.commit()
 
     async def journal_view(
@@ -251,47 +212,22 @@ class SqliteDriver:
     ) -> list[Row]:
         spec = TABLES["calls"]
         await self.ensure_schema()
-        cols = ", ".join(f"c.{col}" for col in spec.columns)
-        # The correlated subquery runs once per returned row, so it keeps the page at
-        # exactly ``limit`` calls and makes "newest rating wins" free.
-        score = (
-            f"(SELECT q.quality_score FROM {spec.name} q"  # noqa: S608
-            " WHERE q.kind = ? AND q.call_id = c.id"
-            " ORDER BY q.called_at DESC LIMIT 1) AS score"
+        query, params = sql.journal_view(
+            spec,
+            _DIALECT,
+            limit=limit,
+            match=match,
+            since=_iso(since) if since is not None else None,
         )
-        params: list[object] = [KIND_QUALITY, KIND_CALL]
-        conditions = ["c.kind = ?"]
-        if match:
-            # "=" never matches NULL in SQL; a None filter value means "IS NULL".
-            for k, v in match.items():
-                if v is None:
-                    conditions.append(f"c.{k} IS NULL")
-                else:
-                    conditions.append(f"c.{k} = ?")
-                    params.append(v)
-        if since is not None:
-            conditions.append("c.called_at >= ?")
-            params.append(_iso(since))
-        where = " WHERE " + " AND ".join(conditions)
-        params.append(limit)
         async with self._connection() as db:
-            rows = await (
-                await db.execute(
-                    f"SELECT {cols}, {score} FROM {spec.name} c{where}"  # noqa: S608
-                    " ORDER BY c.called_at DESC LIMIT ?",
-                    params,
-                )
-            ).fetchall()
+            rows = await (await db.execute(query, params)).fetchall()
         return [{**_decode_row(r[:-1], spec), "score": r[-1]} for r in rows]
 
     async def purge(self, table: str, before: datetime) -> int:
         spec = TABLES[table]
         await self.ensure_schema()
         async with self._connection() as db:
-            cursor = await db.execute(
-                f"DELETE FROM {spec.name} WHERE called_at < ?",  # noqa: S608
-                [_iso(before)],
-            )
+            cursor = await db.execute(sql.purge(spec, _DIALECT), [_iso(before)])
             await db.commit()
             return cursor.rowcount
 

@@ -118,7 +118,10 @@ def is_chunk(obj: dict) -> bool:
 
 
 def parse_stream_chunk(obj: dict) -> tuple[str, Usage | None, str | None]:
-    """Pull (delta, usage, finish reason) out of one stream chunk."""
+    """Pull (delta, usage, finish reason) out of one stream chunk, raising on an error the
+    provider reports in its place."""
+    if error := obj.get("error"):
+        raise ValueError(f"the provider reported an error in the stream: {error}")
     return _stream_delta(obj), parse_usage(obj), finish_reason(obj)
 
 

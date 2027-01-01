@@ -5,6 +5,7 @@ import asyncio
 import logging
 import threading
 import weakref
+from abc import ABC, abstractmethod
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from concurrent.futures import CancelledError
 from contextlib import suppress
@@ -14,13 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from llmbroker.broker.broker import (
-    _DEFAULT_STATS_LIMIT,
     _DEFAULT_SYNC_INTERVAL,
     _SYNC_DEFAULT,
     AsyncBroker,
     _SyncDefault,
 )
-from llmbroker.broker.llms import AsyncLLMs
+from llmbroker.broker.llms import _DEFAULT_STATS_LIMIT, AsyncLLMs
 from llmbroker.broker.result import AsyncLLM, AsyncResult, StreamHandle
 from llmbroker.direct import DirectClient
 from llmbroker.models import (
@@ -90,7 +90,7 @@ async def _pull(handle: StreamHandle) -> str | None:
 
 
 def _close_on_loop(handle: StreamHandle) -> None:
-    # The handle holds its own cleanup task, so this one needs no reference kept.
+    # The stream holds its own cleanup task, so this one needs no reference kept.
     asyncio.ensure_future(handle.aclose())
 
 
@@ -211,7 +211,8 @@ class Stream:
 
     def close(self) -> None:
         """Close all provider work and wait for its settlement."""
-        if self._finalizer.detach() is None or self._async.closed:
+        # A closing broker settles the stream itself, and its loop may stop before running this.
+        if self._finalizer.detach() is None or self._broker._closing:  # noqa: SLF001
             return
         self._run(self._async.aclose())
 
@@ -224,30 +225,22 @@ class Stream:
         self.close()
 
 
-class LLMs:
-    """Synchronous analogue of AsyncLLMs — one caller over the shared pool."""
+class CallSurface(ABC):
+    """Synchronous analogue of AsyncCallSurface: the calls a broker and a caller both
+    offer, each made for the caller the subclass supplies."""
 
-    def __init__(
-        self,
-        broker: "Broker",
-        loop: asyncio.AbstractEventLoop,
-        async_llms: AsyncLLMs,
-    ) -> None:
-        self._broker = broker  # a live caller keeps its broker, and so its loop, alive
-        self._loop = loop
-        self._run = partial(_run_on, loop)
-        self._async = async_llms
-
-    def for_preset(self, preset: str) -> "LLMs":
-        """Keep this caller's scope while choosing its default routing view."""
-        return LLMs(self._broker, self._loop, self._async.for_preset(preset))
-
-    def snapshot(self) -> PoolSnapshot:
-        return self._run(self._async.snapshot())
+    _loop: asyncio.AbstractEventLoop
+    _run: Callable[[Any], Any]
 
     @property
-    def scope(self) -> str | None:
-        return self._async.scope
+    @abstractmethod
+    def _caller(self) -> AsyncLLMs:
+        """Whose keys, scope and preset a call made here uses."""
+
+    @property
+    @abstractmethod
+    def _owner(self) -> "Broker":
+        """The broker a stream opened here keeps alive."""
 
     def ask(  # noqa: PLR0913 - the call knobs, one keyword each
         self,
@@ -264,7 +257,7 @@ class LLMs:
         return Result(
             self._run,
             self._run(
-                self._async.ask(
+                self._caller.ask(
                     prompt,
                     preset=preset,
                     operation=operation,
@@ -293,7 +286,7 @@ class LLMs:
         return Result(
             self._run,
             self._run(
-                self._async.chat(
+                self._caller.chat(
                     messages,
                     tools=tools,
                     preset=preset,
@@ -323,9 +316,9 @@ class LLMs:
         """Return an owned stream that can supply another complete pool answer. The
         broker closes it; ``with`` or ``close()`` releases it earlier."""
         return Stream(
-            self._broker,
+            self._owner,
             self._loop,
-            self._async.stream(
+            self._caller.stream(
                 prompt,
                 preset=preset,
                 operation=operation,
@@ -341,7 +334,7 @@ class LLMs:
     def direct(self, alias: str | None = None, *, name: str | None = None) -> DirectClient:
         """Return a synchronous direct client for a declared model — same alias/name
         keyspaces and errors as the async counterpart."""
-        cfg, key = self._run(self._async.resolve_direct(alias, name=name))
+        cfg, key = self._run(self._caller.resolve_direct(alias, name=name))
         return DirectClient(
             base_url=cfg.base_url,
             model=cfg.model,
@@ -351,10 +344,13 @@ class LLMs:
         )
 
     def get(self, name: str) -> LLM:
-        return LLM(self._run, self._run(self._async.get(name)))
+        return LLM(self._run, self._run(self._caller.get(name)))
 
     def count(self) -> int:
-        return self._run(self._async.count())
+        return self._run(self._caller.count())
+
+    def snapshot(self) -> PoolSnapshot:
+        return self._run(self._caller.snapshot())
 
     def record_quality(
         self,
@@ -363,7 +359,7 @@ class LLMs:
         call_id: str | None = None,
         trace_id: str | None = None,
     ) -> None:
-        self._run(self._async.record_quality(score, call_id=call_id, trace_id=trace_id))
+        self._run(self._caller.record_quality(score, call_id=call_id, trace_id=trace_id))
 
     def calls(
         self,
@@ -375,7 +371,7 @@ class LLMs:
         call_id: str | None = None,
     ) -> list[Call]:
         return self._run(
-            self._async.calls(
+            self._caller.calls(
                 limit=limit,
                 since=since,
                 operation=operation,
@@ -391,10 +387,41 @@ class LLMs:
         limit: int = _DEFAULT_STATS_LIMIT,
         operation: str | None = None,
     ) -> Mapping[str, LLMStats]:
-        return self._run(self._async.stats(since=since, limit=limit, operation=operation))
+        return self._run(self._caller.stats(since=since, limit=limit, operation=operation))
 
 
-class Broker:
+class LLMs(CallSurface):
+    """Synchronous analogue of AsyncLLMs — one caller over the shared pool."""
+
+    def __init__(
+        self,
+        broker: "Broker",
+        loop: asyncio.AbstractEventLoop,
+        async_llms: AsyncLLMs,
+    ) -> None:
+        self._broker = broker  # a live caller keeps its broker, and so its loop, alive
+        self._loop = loop
+        self._run = partial(_run_on, loop)
+        self._async = async_llms
+
+    def for_preset(self, preset: str) -> "LLMs":
+        """Keep this caller's scope while choosing its default routing view."""
+        return LLMs(self._broker, self._loop, self._async.for_preset(preset))
+
+    @property
+    def scope(self) -> str | None:
+        return self._async.scope
+
+    @property
+    def _caller(self) -> AsyncLLMs:
+        return self._async
+
+    @property
+    def _owner(self) -> "Broker":
+        return self._broker
+
+
+class Broker(CallSurface):
     """Synchronous client over an AsyncBroker on a background loop thread."""
 
     def __init__(  # noqa: PLR0913
@@ -440,6 +467,14 @@ class Broker:
         # collector could break, and the teardown would then run on whatever thread it hits.
         return LLMs(self, self._loop, self._async.llms)
 
+    @property
+    def _caller(self) -> AsyncLLMs:
+        return self._async.llms
+
+    @property
+    def _owner(self) -> "Broker":
+        return self
+
     def for_preset(self, preset: str) -> LLMs:
         """Select a routing view over the same installation."""
         return self.llms.for_preset(preset)
@@ -452,101 +487,6 @@ class Broker:
     def ensure_pool(self) -> None:
         """Provision now rather than on the first call that routes — the eager fail-fast."""
         self._run(self._async.ensure_pool())
-
-    # ── The unscoped caller, delegated ──
-    def get(self, name: str) -> LLM:
-        return self.llms.get(name)
-
-    def count(self) -> int:
-        return self.llms.count()
-
-    def ask(  # noqa: PLR0913 - the call knobs, one keyword each
-        self,
-        prompt: str,
-        *,
-        preset: str | None = None,
-        operation: str | None = None,
-        trace_id: str | None = None,
-        wait: float | None = None,
-        fastest_of: int | None = None,
-        parallel_recovery: bool = True,
-        response_format: dict | None = None,
-    ) -> Result:
-        return self.llms.ask(
-            prompt,
-            preset=preset,
-            operation=operation,
-            trace_id=trace_id,
-            wait=wait,
-            fastest_of=fastest_of,
-            parallel_recovery=parallel_recovery,
-            response_format=response_format,
-        )
-
-    def chat(  # noqa: PLR0913 - what to send, and the call knobs
-        self,
-        messages: list[dict],
-        *,
-        tools: list[dict] | None = None,
-        preset: str | None = None,
-        operation: str | None = None,
-        trace_id: str | None = None,
-        wait: float | None = None,
-        fastest_of: int | None = None,
-        parallel_recovery: bool = True,
-        response_format: dict | None = None,
-    ) -> Result:
-        return self.llms.chat(
-            messages,
-            tools=tools,
-            preset=preset,
-            operation=operation,
-            trace_id=trace_id,
-            wait=wait,
-            fastest_of=fastest_of,
-            parallel_recovery=parallel_recovery,
-            response_format=response_format,
-        )
-
-    def stream(  # noqa: PLR0913 - the call knobs, one keyword each
-        self,
-        prompt: str,
-        *,
-        preset: str | None = None,
-        operation: str | None = None,
-        trace_id: str | None = None,
-        wait: float | None = None,
-        fastest_of: int | None = None,
-        parallel_recovery: bool = True,
-        response_format: dict | None = None,
-        stream_selection_window: float = 1.0,
-    ) -> Stream:
-        return self.llms.stream(
-            prompt,
-            preset=preset,
-            operation=operation,
-            trace_id=trace_id,
-            wait=wait,
-            fastest_of=fastest_of,
-            parallel_recovery=parallel_recovery,
-            response_format=response_format,
-            stream_selection_window=stream_selection_window,
-        )
-
-    def direct(self, alias: str | None = None, *, name: str | None = None) -> DirectClient:
-        return self.llms.direct(alias, name=name)
-
-    def record_quality(
-        self,
-        score: float,
-        *,
-        call_id: str | None = None,
-        trace_id: str | None = None,
-    ) -> None:
-        self.llms.record_quality(score, call_id=call_id, trace_id=trace_id)
-
-    def snapshot(self) -> PoolSnapshot:
-        return self._run(self._async.snapshot())
 
     def sync(self, source: str | None = None) -> SyncReport | None:
         return self._run(self._async.sync(source))
@@ -565,33 +505,11 @@ class Broker:
     def enable_llm(self, name: str) -> None:
         self._run(self._async.enable_llm(name))
 
-    def calls(
-        self,
-        *,
-        limit: int,
-        since: datetime | None = None,
-        operation: str | None = None,
-        trace_id: str | None = None,
-        call_id: str | None = None,
-    ) -> list[Call]:
-        return self.llms.calls(
-            limit=limit,
-            since=since,
-            operation=operation,
-            trace_id=trace_id,
-            call_id=call_id,
-        )
-
-    def stats(
-        self,
-        *,
-        since: datetime | None = None,
-        limit: int = _DEFAULT_STATS_LIMIT,
-        operation: str | None = None,
-    ) -> Mapping[str, LLMStats]:
-        return self.llms.stats(since=since, limit=limit, operation=operation)
-
     # ── lifecycle ──
+    @property
+    def _closing(self) -> bool:
+        return not self._finalizer.alive
+
     def close(self) -> None:
         """Close every owned stream and wait until each is settled and journaled."""
         if self._finalizer.detach() is None:

@@ -10,6 +10,7 @@ from support import make_ring
 
 from llmbroker.broker import stream_owner
 from llmbroker.broker.learning import Learner
+from llmbroker.broker.options import CallOptions
 from llmbroker.broker.pool import LLMPool
 from llmbroker.broker.result import CallReceipt, StreamHandle
 from llmbroker.broker.router import Router
@@ -59,12 +60,13 @@ def _mount(router: Router, handler) -> None:
     )
 
 
-def _stream(router: Router, **kwargs):
+def _stream(router: Router, *, stream_selection_window: float = 1.0, **kwargs):
     return router.stream(
         make_ring(),
         [{"role": "user", "content": "hi"}],
         CallReceipt(),
-        **kwargs,
+        CallOptions(**kwargs),
+        stream_selection_window=stream_selection_window,
     )
 
 
@@ -578,7 +580,9 @@ class _FaultyStore(_RecordingStore):
         self.ratings.append((call_id, score))
 
 
-async def _rated_stream(store, handler, *names: str, **kwargs):
+async def _rated_stream(
+    store, handler, *names: str, stream_selection_window: float = 1.0, **kwargs
+):
     """A stream handle over a pool that learns, as the broker wires the two together."""
     optimizer = Optimizer()
     pool = LLMPool(optimizer=optimizer)
@@ -588,13 +592,16 @@ async def _rated_stream(store, handler, *names: str, **kwargs):
     router = Router(pool, store, optimizer=optimizer, learner=learner)
     _mount(router, handler)
     receipt = CallReceipt()
-    routed = router.stream(make_ring(), [{"role": "user", "content": "hi"}], receipt, **kwargs)
-
-    async def start():
-        return routed
+    routed = router.stream(
+        make_ring(),
+        [{"role": "user", "content": "hi"}],
+        receipt,
+        CallOptions(**kwargs),
+        stream_selection_window=stream_selection_window,
+    )
 
     handle = StreamHandle(
-        start,
+        routed,
         receipt,
         operation=None,
         store=store,
