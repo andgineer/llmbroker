@@ -22,10 +22,15 @@ so the gate reports errors that do not exist. If untouched files suddenly go red
 | Lint + format + type-check | `invoke pre` |
 | Check the downstream hosts against this change | `invoke downstream` (`--host NAME`, `--working-copy`, `--source github`, `--baseline-ref REF`, `--baseline-published`, `--keep`) |
 | Preview docs (English) | `invoke docs-en` |
-| Bump version | `invoke ver-release` / `invoke ver-bug` / `invoke ver-feature` |
-
-**Never edit `src/llmbroker/__about__.py` directly.** Version is managed by `invoke ver-*` commands only.
+| Show the version | `invoke version` |
+| Release the current commit | `invoke ver-release` / `invoke ver-feature` / `invoke ver-bug` (`--dry-run` only previews) |
 | Upgrade deps | `invoke reqs` |
+
+**The Git tag `vX.Y.Z` is the version; no committed file holds it.** `invoke ver-*` tags the
+current pushed commit and pushes only the tag, so a release has no commit or test run of its own.
+The publish workflow looks up the CI run of that exact commit on the default branch, waits for it
+if needed, and publishes only if it passed. After a failed or cancelled run, rerun CI, then the
+failed publish job. Any other commit builds as `<last release>+g<hash>`, which PyPI refuses.
 
 **Never call ruff directly.** Always use `invoke pre` — it runs ruff, ruff-format, pyrefly, and pre-commit hygiene hooks in the correct order. Never bypass hooks with `--no-verify`.
 

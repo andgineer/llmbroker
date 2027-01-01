@@ -8,6 +8,8 @@ from pathlib import Path
 from invoke import task, Context, Collection
 import time
 
+from llmbroker.version import __version__
+
 
 DOCS_PATH = Path("docs")
 DOCS_SRC_PATH = DOCS_PATH / 'src'
@@ -29,18 +31,15 @@ ALLOWED_VERSION_TYPES = ["release", "bug", "feature"]
 @task
 def version(_c: Context):
     """Show the current version."""
-    with open("src/llmbroker/__about__.py", "r") as f:
-        version_line = f.readline()
-        version_num = version_line.split('"')[1]
-        print(version_num)
-        return version_num
+    print(__version__)
 
 
 def ver_task_factory(version_type: str):
     @task
-    def ver(c: Context):
-        """Bump the version."""
-        c.run(f"./scripts/verup.sh {version_type}")
+    def ver(c: Context, dry_run=False):
+        """Tag the current commit as the next version; --dry-run only previews it."""
+        suffix = " --dry-run" if dry_run else ""
+        c.run(f"python scripts/release.py {version_type}{suffix}")
 
     return ver
 
