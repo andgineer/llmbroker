@@ -23,7 +23,7 @@
 | src/llmbroker/broker/pool.py              |      218 |        0 |    100% |           |
 | src/llmbroker/broker/pool\_view.py        |       25 |        0 |    100% |           |
 | src/llmbroker/broker/presets.py           |      112 |        2 |     98% |   210-211 |
-| src/llmbroker/broker/refresher.py         |      171 |        0 |    100% |           |
+| src/llmbroker/broker/refresher.py         |      171 |        1 |     99% |       118 |
 | src/llmbroker/broker/report.py            |       25 |        0 |    100% |           |
 | src/llmbroker/broker/result.py            |      143 |        3 |     98% |202, 218, 220 |
 | src/llmbroker/broker/route\_state.py      |       52 |        0 |    100% |           |
@@ -71,7 +71,7 @@
 | src/llmbroker/wire/protocol.py            |       11 |        0 |    100% |           |
 | src/llmbroker/wire/responses.py           |      143 |        3 |     98% |43, 53, 104 |
 | src/llmbroker/wire/usage.py               |       40 |        0 |    100% |           |
-| **TOTAL**                                 | **5326** |  **131** | **98%** |           |
+| **TOTAL**                                 | **5326** |  **132** | **98%** |           |
 
 
 ## Setup coverage badge
