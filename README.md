@@ -4,7 +4,6 @@
 
 | Name                                      |    Stmts |     Miss |   Cover |   Missing |
 |------------------------------------------ | -------: | -------: | ------: | --------: |
-| src/llmbroker/\_\_about\_\_.py            |        1 |        1 |      0% |         1 |
 | src/llmbroker/\_\_main\_\_.py             |        4 |        4 |      0% |       3-8 |
 | src/llmbroker/aws/secrets.py              |       43 |        2 |     95% |    39, 67 |
 | src/llmbroker/backends/driver.py          |        8 |        0 |    100% |           |
@@ -72,11 +71,12 @@
 | src/llmbroker/tool\_loop.py               |       48 |        1 |     98% |        33 |
 | src/llmbroker/util/atomic.py              |       17 |        3 |     82% |     29-31 |
 | src/llmbroker/vault/secrets.py            |       29 |        3 |     90% | 26, 62-63 |
+| src/llmbroker/version.py                  |       37 |        0 |    100% |           |
 | src/llmbroker/wire/chat\_completions.py   |       56 |        0 |    100% |           |
 | src/llmbroker/wire/protocol.py            |       11 |        0 |    100% |           |
 | src/llmbroker/wire/responses.py           |      143 |        3 |     98% |43, 53, 104 |
 | src/llmbroker/wire/usage.py               |       40 |        0 |    100% |           |
-| **TOTAL**                                 | **5357** |  **111** | **98%** |           |
+| **TOTAL**                                 | **5393** |  **110** | **98%** |           |
 
 
 ## Setup coverage badge
